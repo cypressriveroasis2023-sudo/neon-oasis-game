@@ -71,7 +71,7 @@ export const hours = (s: number) => {
   return [h?h+' h':'',m?m+' min':'',sec?sec+' s':''].filter(Boolean).join(' ') || '0 s';
 };
 
-type Row = { reached: boolean; error?: string | null; placement?: string | null; sd_num?: number | null; sd_status?: number | null; recorded_s?: number | null; week_old?: boolean | null; total_mb?: number | null; days_held?: number | null; day_s?: number };
+type Row = { reached: boolean; error?: string | null; storage_unread?: boolean; placement?: string | null; sd_num?: number | null; sd_status?: number | null; recorded_s?: number | null; week_old?: boolean | null; total_mb?: number | null; days_held?: number | null; day_s?: number };
 const keeps = (d?: number | null) => typeof d === 'number' && d > 0 ? ' · estimated retention ' + d + ' days' : '';
 export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | 'offline'; reason: string } {
   /* James, 11 Dec 2026: a camera that is offline is not "could not check". Unreached and not in the shop = Offline. */
@@ -82,6 +82,14 @@ export function judge(r: Row): { verdict: 'red' | 'amber' | 'green' | 'grey' | '
   }
   let v: 'red' | 'amber' | 'green' = 'green', why = '';
   const rec = r.recorded_s, day=r.day_s ?? FULL_DAY_S;
+  /* v30 (29 Dec 2026): the card page would not answer but the recording list did. Judge on the recordings alone. */
+  if (r.storage_unread && rec!=null && Number.isInteger(rec) && rec>=0 && rec<=day) {
+    const note = 'card details not readable';
+    if (rec === 0) { v = 'red'; why = 'No recordings listed for this day · ' + note; }
+    else if (day-rec >= GAP_SECONDS) { v = 'amber'; why = hours(day-rec) + ' missing from ' + hours(day) + ' · ' + hours(rec) + ' listed · ' + note; }
+    else why = hours(rec) + ' recorded · ' + note;
+    return r.placement === 'SHOP' ? { verdict: 'grey', reason: 'In the shop · ' + why } : { verdict: v, reason: why };
+  }
   if (rec==null || rec<0 || rec>day || !Number.isInteger(rec) || r.sd_num==null || (r.sd_num>0 && r.sd_status==null)) {
     return {verdict:r.placement==='SHOP'?'grey':'amber',reason:'Recording or storage check incomplete'};
   }
@@ -120,7 +128,43 @@ export function judgeRecorder(r: RecRow): { verdict: 'red' | 'amber' | 'green' |
   return { verdict: v, reason: why };
 }
 
-type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null }> };
+type Report = { day: string; counts: Record<string, number>; cameras: Array<{ unit: string; camera: string; placement: string | null; customer: string | null; verdict: string; reason: string; todo?: string | null; daysHeld?: number | null; recorder?: boolean; found?: string | null; cause?: string | null; recordedS?: number | null; nights?: number | null }>;
+  scheduled?: { unit: string; until: string; note?: string | null; by?: string | null }[]; followups?: boolean };
+
+/* What kind of problem a row is (29 Dec 2026, James: "It's showing issues all the time"). Only 'card' counts as an SD
+   card or recording problem; power and offline are the Board's, 'access' is COS not being able to read the camera.
+   The COS board's src/sdReport.ts sdKind is the same rule; a test in the board holds the two together. */
+export type SdKind = 'card' | 'access' | 'power' | 'ok';
+export const SD_POWER_CAUSES = ['power', 'battery', 'unitcams', 'flickerunit'];
+export function sdKind(x: { verdict: string; cause?: string | null; recordedS?: number | null }): SdKind {
+  if (x.verdict === 'green' || x.verdict === 'grey') return 'ok';
+  if (x.verdict === 'offline') return 'power';
+  if (x.verdict === 'login') return 'access';
+  if (x.verdict === 'red' || x.verdict === 'novideo') return 'card';
+  if (x.cause === 'cos') return 'ok';
+  if (x.cause && SD_POWER_CAUSES.includes(x.cause)) return 'power';
+  if (x.recordedS == null) return 'access';
+  return 'card';
+}
+const KIND_RANK: Record<SdKind, number> = { card: 0, access: 1, power: 2, ok: 3 };
+/** One line per unit: its worst kind, its longest run of nights, and whether it is Tech scheduled. */
+export function sdUnitsByKind(rep: Report) {
+  const sched = new Map((rep.scheduled ?? []).map(x => [x.unit, x]));
+  const by = new Map<string, { unit: string; customer: string | null; kind: SdKind; nights: number | null; rows: Report['cameras']; scheduled: typeof rep.scheduled extends (infer T)[] | undefined ? T | null : null }>();
+  for (const x of rep.cameras) {
+    if (x.placement !== 'FIELD') continue;
+    const k = sdKind(x);
+    let u = by.get(x.unit);
+    if (!u) { u = { unit: x.unit, customer: x.customer, kind: k, nights: null, rows: [], scheduled: (sched.get(x.unit) ?? null) as any }; by.set(x.unit, u); }
+    if (KIND_RANK[k] < KIND_RANK[u.kind]) u.kind = k;
+    if (k !== 'ok') { u.rows.push(x); if (typeof x.nights === 'number') u.nights = Math.max(u.nights ?? 0, x.nights); }
+    if (!u.customer && x.customer) u.customer = x.customer;
+  }
+  for (const u of by.values()) u.rows = u.rows.filter(x => sdKind(x) === u.kind);
+  return [...by.values()].filter(u => u.kind !== 'ok')
+    .sort((a, b) => KIND_RANK[a.kind] - KIND_RANK[b.kind] || (a.nights ?? 99) - (b.nights ?? 99) || a.unit.localeCompare(b.unit, 'en', { numeric: true }));
+}
+export const nightsText = (n: number | null | undefined) => n == null ? '' : n <= 1 ? 'New last night' : n >= 61 ? 'Over 60 nights in a row' : n + ' nights in a row';
 /** The morning email. Grouped by unit so a service call reads as one stop. */
 /** The schedule check's part of the morning email: Watchful armed but the camera not detecting, per camera. */
 export type Sched = { counts: { gap: number; extra: number; match: number; unlinked: number }; cameras: { unit: string; camera: string; site: string | null; verdict: string; gapMin: number; gaps: string[] }[] } | null;
@@ -161,24 +205,18 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const c = rep.counts;
   const reportLink = BOARD + encodeURIComponent(rep.day);
   const when = new Date(rep.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
-  const specs = [
-    ['red', 'Service review first', 'No usable recording was listed for at least one camera, or storage was reported missing.', '#ff6767'],
-    ['offline', 'Unit offline', 'COS could not check storage while the unit was offline.', '#ffbc65'],
-    ['login', 'Check access', 'COS could not read all recordings or storage details.', '#f9ce7e'],
-    ['amber', 'Recording, storage or incomplete check', 'Review missing time of 10 minutes or more, storage warnings and unverified checks. Confirm playback before dispatch.', '#f9ce7e'],
-  ];
-  const sections = specs.map(([key, title, summary, color]) => {
-    const by = new Map<string, typeof rep.cameras>();
-    for (const x of rep.cameras.filter(x => x.verdict === key)) {
-      const identity = JSON.stringify([x.unit, x.customer, x.placement]);
-      by.set(identity, [...(by.get(identity) ?? []), x]);
-    }
-    const units = [...by.values()].map(rows => [rows[0].unit, rows] as const);
-    return { key, title, summary, color, units };
-  });
-  const stops = sections[0].units.length;
-  const work = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
-  const redLabel = stops + (stops === 1 ? ' unit needs service review' : ' units need service review');
+  /* v30 (29 Dec 2026): one line per unit, and only card or recording problems are counted. Power and offline units are the
+     Board's; COS-could-not-read units say how many nights COS has tried; Tech scheduled units wait for their date. */
+  const all = sdUnitsByKind(rep);
+  const card = all.filter(u => u.kind === 'card' && !u.scheduled), later = all.filter(u => u.kind === 'card' && u.scheduled);
+  const access = all.filter(u => u.kind === 'access'), power = all.filter(u => u.kind === 'power');
+  const fresh = card.filter(u => u.nights === 1).length;
+  const known = rep.followups === true;
+  const plural = (n: number, one: string, many: string) => n + ' ' + (n === 1 ? one : many);
+  const cardLabel = card.length ? plural(card.length, 'unit has', 'units have') + ' a card or recording problem' + (known && card.length ? ' (' + fresh + ' new last night)' : '') : 'No card or recording problems';
+  const accessTodo = (u: typeof all[number]) => (u.nights ?? 0) >= 3
+    ? 'COS has tried ' + u.nights + ' nights. IT: open the camera\'s web page, Storage: check the SD card is in and the COS account may read it.'
+    : 'COS tries again tonight.';
   const longWhen = when + ', ' + rep.day.slice(0, 4);
   const health = (c.field ?? 0) + ' field devices · ' + (c.green || 0) + ' passed · ' + (c.unverified || 0) + ' unverified · ' + (c.grey || 0) + ' outside field totals' +
     (c.notChecked ? ' · ' + c.notChecked + ' not checked' : '');
@@ -186,25 +224,34 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
   const short = kept.filter(x => x.daysHeld! < 7).sort((a, b) => a.daysHeld! - b.daysHeld!);
   const retention = 'Estimated from sampled recording times. ' + (kept.length ? short.length + ' of ' + kept.length + ' measured entries showed less than 7 days.' : 'No retention measurements available.') + (c.underWeek ? ' ' + c.underWeek + ' otherwise normal entries are flagged for short retention.' : '') + (short.length || c.underWeek ? ' Preserve needed footage before it rolls off.' : '');
   const gaps = (sched?.cameras ?? []).filter(x => x.verdict === 'gap');
+  const work = (n: number, label: string) => n + ' ' + label + (n === 1 ? '' : 's');
   const gapHeading = gaps.length ? work(gaps.length, 'camera schedule gap') : 'No schedule gaps listed';
   const gapSummary = sched?.counts ? (sched.counts.match || 0) + ' match · ' + (sched.counts.extra || 0) + ' detect outside armed hours · ' + (sched.counts.unlinked || 0) + ' not linked' : '';
   const gapText = (x: typeof gaps[number]) => x.camera + (x.site ? ' | ' + x.site : '') + ': ' + Math.round(x.gapMin / 6) / 10 + ' h/week missing' +
     (x.gaps?.length ? ' · ' + x.gaps.slice(0, 2).join('; ') : '');
   const evidenceNote = 'Recording search is not a playback test. Passing allows less than 10 minutes of missing time in the Central day. No camera settings were changed.';
   const actionLabel = (x: Report['cameras'][number]) => x.recorder ? 'Recorder' : 'Camera';
-  // what COS found about a short recording (17 Dec 2026): its fix is the next step, said once per unit
-  const nextSteps = (key: string, rows: typeof rep.cameras) => [...new Set(rows.map(x => x.todo ? x.todo : guidance(key, x.recorder ? 'recorder' : x.todo)))];
+  const nextSteps = (rows: Report['cameras']) => [...new Set(rows.map(x => x.todo ? x.todo : guidance(x.verdict, x.recorder ? 'recorder' : x.todo)))];
   const line = (x: Report['cameras'][number]) => actionLabel(x) + ' ' + x.camera + ': ' + x.reason + (x.found ? '. COS found: ' + x.found : '');
-  const titleFor = (unit: string, rows: typeof rep.cameras) =>
-    unit + (rows[0]?.customer ? ' | ' + rows[0].customer : '') + (rows[0]?.placement ? '' : ' | placement unverified');
-  const overview = [redLabel, (c.offline || 0) + ' offline', (c.login || 0) + ' need access checks', (c.amber || 0) + ' need review, including incomplete checks'];
+  const titleFor = (u: typeof all[number]) => u.unit + (u.customer ? ' | ' + u.customer : '') + (known && u.nights != null ? ' | ' + nightsText(u.nights) : '');
+  const short1 = (u: typeof all[number]) => titleFor(u) + ': ' + (u.rows[0]?.reason ?? '');
+  const overview = [cardLabel, plural(access.length, 'unit', 'units') + ' COS could not read', plural(power.length, 'unit', 'units') + ' off power or offline (not a card problem, see the Board)',
+    ...(later.length ? [plural(later.length, 'unit', 'units') + ' Tech scheduled'] : [])];
+  type Section = { key: string; title: string; summary: string; color: string; units: typeof all; full: boolean; next: (u: typeof all[number]) => string[] };
+  const sections: Section[] = [
+    { key: 'card', title: 'Card or recording problems', summary: 'No recording, missing hours with power on, a card warning, or recorded with no picture. Confirm playback before dispatch.', color: '#ff6767', units: card, full: true, next: u => nextSteps(u.rows) },
+    { key: 'access', title: 'COS could not read', summary: 'COS could not read storage or recordings, so these are unknown, not failed.', color: '#f9ce7e', units: access, full: false, next: u => [accessTodo(u)] },
+    { key: 'power', title: 'Not a card problem', summary: 'The unit lost power or is offline, so nothing could record. Follow these on the Board.', color: '#9aa7bd', units: power, full: false, next: () => [] },
+    ...(later.length ? [{ key: 'later', title: 'Tech scheduled', summary: 'Marked in COS. Left out of the count until the date shown.', color: '#7fb0ff', units: later, full: false,
+      next: (u: typeof all[number]) => ['Tech scheduled until ' + u.scheduled!.until + (u.scheduled!.note ? ' · ' + u.scheduled!.note : '')] }] : []),
+  ];
   const body = [
     'CAMERAS ONSITE', 'Daily recording & storage check', longWhen + ' (Central)', '', ...overview, health, '',
-    ...sections.flatMap(({ key, title, summary, units }) => [title.toUpperCase(), summary,
-      ...(units.length ? units.flatMap(([unit, rows]) => [titleFor(unit, rows),
-        ...rows.map(x => '  • ' + line(x)),
-        ...nextSteps(key, rows).map(t => '  Next: ' + t), '']) : ['None listed.', '']),
-      ...(key === 'red' && units.length ? [NO_VISIT, ''] : [])]),
+    ...sections.flatMap(({ key, title, summary, units, full, next }) => [title.toUpperCase(), summary,
+      ...(units.length ? units.flatMap(u => full
+        ? [titleFor(u), ...u.rows.map(x => '  • ' + line(x)), ...next(u).map(t => '  Next: ' + t), '']
+        : ['  • ' + short1(u), ...next(u).map(t => '    ' + t)]) : ['None listed.']),
+      ...(key === 'card' && units.length ? [NO_VISIT] : []), '']),
     'VIDEO RETENTION', retention, ...short.slice(0, 40).map(x => '  • ' + x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'),
     ...(short.length > 40 ? ['See COS for the rest.'] : []), '',
     ...(sched?.counts ? ['CENTRAL STATION SCHEDULE', gapHeading, gapSummary, ...gaps.map(gapText), ''] : []),
@@ -225,18 +272,18 @@ export function mailFor(rep: Report, to: string[], sched: Sched = null): SdMail 
     '<h1 style="margin:16px 0 6px;color:#fff;font-size:26px;line-height:30px">Daily recording &amp; storage check</h1>'+
     '<p style="margin:0;color:#f7c76b;font-size:14px">'+h(longWhen)+' · Central time</p></td></tr>'+
     deck('At a glance', health, list(overview.map(info)), '#e23534') +
-    sections.map(({ key, title, summary, color, units }) => deck(title, summary,
-      units.length ? units.map(([unit, rows]) => '<div style="margin:0 0 10px;padding:12px;background:#22242c;border-left:3px solid '+color+'">'+
-        '<p style="margin:0;font-size:15px;font-weight:bold;color:#fff;overflow-wrap:anywhere">'+h(titleFor(unit, rows))+'</p>'+
-        list(rows.map(x => info(line(x)))) +
-        nextSteps(key, rows).map(t => mutedLine('Next: '+t)).join('')+'</div>').join('') +
-        (key === 'red' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
+    sections.map(({ key, title, summary, color, units, full, next }) => deck(title, summary,
+      units.length ? (full ? units.map(u => '<div style="margin:0 0 10px;padding:12px;background:#22242c;border-left:3px solid '+color+'">'+
+        '<p style="margin:0;font-size:15px;font-weight:bold;color:#fff;overflow-wrap:anywhere">'+h(titleFor(u))+'</p>'+
+        list(u.rows.map(x => info(line(x)))) +
+        next(u).map(t => mutedLine('Next: '+t)).join('')+'</div>').join('')
+        : list(units.map(u => info(short1(u) + (next(u).length ? ' · ' + next(u).join(' ') : ''))))) +
+        (key === 'card' ? mutedLine(NO_VISIT) : '') : mutedLine('None listed.'), color)).join('')+
     deck('Video retention', retention, short.length ? list(short.slice(0, 40).map(x => info(x.camera + (x.customer ? ' | ' + x.customer : '') + ': ' + x.daysHeld + ' days'))) + (short.length > 40 ? mutedLine('See COS for the rest.') : '') : '', '#e3b75f')+
     (sched?.counts ? deck('Central Station schedule', gapHeading + ' · ' + gapSummary, list(gaps.map(x => info(gapText(x)))), '#e3b75f') : '')+
     '<tr><td style="padding:22px 18px;color:#fff"><a href="'+h(reportLink)+'" style="display:inline-block;padding:12px 16px;background:#f7c76b;color:#191511;font-weight:bold;text-decoration:none;border-radius:6px">Open SD report</a>'+
     mutedLine('Sign in to COS as Owner or IT to see this recording day.')+mutedLine(evidenceNote)+'</td></tr></table></td></tr></table></body></html>';
-  const summary = stops ? stops + ' service review' + (stops === 1 ? '' : 's')
-    : (c.amber||0)+(c.login||0)+(c.offline||0) + ' need review';
+  const summary = card.length ? plural(card.length, 'card problem', 'card problems') + (known ? ' (' + fresh + ' new)' : '') : 'No card problems';
   const subject = (c.notChecked ? 'INCOMPLETE | ' : '') + 'Cameras Onsite SD Report | ' + when + ' | ' + summary;
   return { to, subject, body, html };
 }

@@ -11,7 +11,13 @@ export type SdCamera = {id: number; unit: string; camera: string; placement: str
   /* days of video the card / drive really holds (oldest recording; 12 Dec 2026) */
   daysHeld: number | null;
   /* why it recorded only part of the day, as COS worked it out (cos_sd_why_v1, 17 Dec 2026): power / battery / unitcams / somecams / camera / card / cos */
-  cause: string | null; found: string | null};
+  cause: string | null; found: string | null;
+  /* nights in a row this camera has not passed, from cos_sd_followups_v1 (29 Dec 2026); null when not known */
+  nights: number | null;
+  /* the card page would not answer, so the night was judged on the recording list alone (29 Dec 2026) */
+  storageUnread: boolean};
+/* A unit marked "Tech scheduled" until a Central date (29 Dec 2026): left out of the SD count until then. */
+export type SdScheduled = {unit: string; until: string; note: string | null; by: string | null; at: string | null};
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
 export type SchedCamera = {id: number | null; unit: string; camera: string; site: string | null; watchful: string | null; cameraAt: string | null; watchfulAt: string | null; verdict: 'gap' | 'extra' | 'match' | 'unlinked'; gapMin: number; extraMin: number; gaps: string[]; extras: string[]};
 export type SchedReport = {checkedAt: string | null; watchfulAt: string | null; counts: {gap: number; extra: number; match: number; unlinked: number}; cameras: SchedCamera[]};
@@ -20,7 +26,9 @@ export type CardSize = {size: string; gb: number; n: number; field: number; shop
 export type CardModel = {model: string; n: number; sizes: Record<string, number>; noCard: number; unknown: number};
 export type CardSmall = {unit: string; camera: string; customer: string | null; model: string | null; placement: string | null; gb: number | null};
 export type CardsReport = {at: string | null; sizes: CardSize[]; noCard: number; unknown: number; drives: {size: string; gb: number; n: number}[]; drivesUnknown: number; models: CardModel[]; smallest: number | null; small: CardSmall[]};
-export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null; cards: CardsReport | null};
+export type SdReport = {day: string; checkedAt: string | null; counts: Record<SdVerdict | 'notChecked' | 'underWeek', number>; mailed: boolean; cameras: SdCamera[]; schedule: SchedReport | null; cards: CardsReport | null;
+  /* false when the server could not read nights and Tech scheduled marks; the tab then shows neither */
+  followups: boolean; scheduled: SdScheduled[]};
 export type SdResult = {ok: true; data: SdReport} | {ok: false; status: number};
 
 const VERDICTS = new Set(['red', 'offline', 'login', 'amber', 'green', 'grey']);
@@ -40,9 +48,14 @@ export function parseSdReport(v: any): SdReport | null {
         reason: s(x.reason, 240) || '', todo: s(x.todo, 240), recordedS: n(x.recordedS), motion: n(x.motion), weekOld: typeof x.weekOld === 'boolean' ? x.weekOld : null,
         totalMb: n(x.totalMb), freeMb: n(x.freeMb), recorder: x.recorder === true, at: s(x.at, 40),
         daysHeld: (() => { const d = n(x.daysHeld); return d != null && d > 0 && d < 400 ? Math.round(d * 10) / 10 : null; })(),
-        cause: s(x.cause, 20), found: s(x.found, 400)}] : []),
+        cause: s(x.cause, 20), found: s(x.found, 400),
+        nights: (() => { const d = n(x.nights); return d != null && Number.isInteger(d) && d >= 1 && d <= 61 ? d : null; })(),
+        storageUnread: x.storageUnread === true}] : []),
     schedule: parseSched(v.schedule),
     cards: parseCards(v.cards),
+    followups: v.followups === true,
+    scheduled: (Array.isArray(v.scheduled) ? v.scheduled : []).filter((x: any) => typeof x?.unit === 'string' && typeof x?.until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.until)).slice(0, 300)
+      .map((x: any): SdScheduled => ({unit: x.unit.slice(0, 80), until: x.until, note: s(x.note, 300), by: s(x.by, 120), at: s(x.at, 40)})),
   };
 }
 export function parseCards(v: any): CardsReport | null {
@@ -90,4 +103,17 @@ export async function readSdCards(fetcher: typeof fetch = fetch, token?: string 
     const data = parseSdReport(await response.json());
     return data && (!day || data.day === day) ? {ok: true, data} : {ok: false, status: 502};
   } catch { return {ok: false, status: 0}; }
+}
+
+/* "Tech scheduled" (29 Dec 2026): Owner or IT marks a unit until a Central date, or clears it with until null. */
+export async function scheduleSdUnit(unit: string, until: string | null, note: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<{ok: true} | {ok: false; error: string}> {
+  try {
+    const access = token === undefined ? await readParentAccessToken() : token;
+    if (!access) return {ok: false, error: 'Sign in again to save this.'};
+    const response = await fetcher(URL_, {method: 'POST', headers: {Authorization: 'Bearer ' + access, 'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'schedule', unit, until, note: note.slice(0, 300)}), cache: 'no-store'});
+    const body = await response.json().catch(() => ({}));
+    if (response.status === 200 && body?.ok === true) return {ok: true};
+    return {ok: false, error: typeof body?.error === 'string' ? body.error.slice(0, 160) : 'It could not be saved. Try again.'};
+  } catch { return {ok: false, error: 'It could not be saved. Check the connection and try again.'}; }
 }

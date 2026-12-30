@@ -19,7 +19,9 @@ function read(r: Reply, name: string): Fields {
   const j = r.json;
   if (!object(j) || !object(j.Data) ||
       (j.ResponseCode !== undefined && j.ResponseCode !== 0 && j.ResponseCode !== '0')) {
-    throw new Error(name + ' unreadable');
+    // The camera's own answer code, digits only (29 Dec 2026), so IT can tell a missing card from a refused page.
+    const code = object(j) && /^\d{1,9}$/.test(String(j.ResponseCode ?? '')) ? ' (code ' + String(j.ResponseCode) + ')' : '';
+    throw new Error(name + ' unreadable' + code);
   }
   return j.Data;
 }

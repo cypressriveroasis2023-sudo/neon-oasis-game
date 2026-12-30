@@ -30,7 +30,15 @@ test('only a complete empty result makes a channel zero',async()=>{
  assert.equal(row.verdict,'red');assert.match(row.reason,/Cam 2/);assert.deepEqual(row.gaps,[[b,e,2,2]]);
 });
 test('valid empty and malformed storage responses have different results',async()=>{
- await assert.rejects(()=>inspectWith((p,q)=>p==='disk'?ok({}):def(p,q),false),/Storage/);
+ /* v30: a camera whose card page is malformed or refused is judged on its recordings, never as "no card" */
+ const bad=await inspectWith((p,q)=>p==='disk'?ok({}):def(p,q),false);
+ assert.equal(bad.storage_unread,true);assert.equal(bad.sd_num,null);assert.match(bad.error,/^Storage/);
+ assert.equal(bad.verdict,'green');assert.match(bad.reason,/card details not readable/);
+ const refused=await inspectWith((p,q)=>p==='disk'?{http:200,json:{ResponseCode:60003,Data:{}}}:def(p,q),false);
+ assert.equal(refused.error,'Storage unreadable (code 60003)');assert.equal(refused.verdict,'green');
+ const none=await inspectWith((p,q)=>p==='disk'?{http:200,json:{ResponseCode:5}}:p==='search'?ok({Nums:0}):def(p,q),false);
+ assert.equal(none.verdict,'red');assert.match(none.reason,/No recordings listed.*card details not readable/);
+ await assert.rejects(()=>inspectWith((p,q)=>p==='disk'?ok({}):def(p,q),true),/Storage/);
  const row=await inspectWith((p,q)=>p==='disk'?ok({SDNum:0}):def(p,q),false);
  assert.equal(row.verdict,'amber');assert.equal(row.recorded_s,86400);
  assert.equal((await inspectWith(def,false)).verdict,'green');

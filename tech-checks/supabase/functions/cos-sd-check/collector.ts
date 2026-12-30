@@ -74,7 +74,16 @@ export async function recordingDay(read: Read, paths: Paths, day: string, rec: b
 // Must be called only after the live device serial matches the target.
 export async function inspect(read: Read, paths: Paths, day: string, rec: boolean, placement: string|null, retention=true) {
   const [b,e]=dayWindow(day);
-  const disk=storage(await read(paths.DETAIL),rec);
+  // v30 (29 Dec 2026): a camera (never a recorder) whose storage page will not answer still gets its recording search, so
+  // the night says whether it recorded instead of "could not check" every night. The storage error is kept with the row.
+  let storageError: string | null = null;
+  let disk: ReturnType<typeof storage>;
+  try { disk=storage(await read(paths.DETAIL),rec); }
+  catch (e) {
+    const m=safeFailure(e);
+    if (rec || !/^Storage/.test(m)) throw e;
+    storageError=m; disk={sd_num:null as unknown as number,sd_status:null,total_mb:null,free_mb:null};
+  }
   const idx=await recordingDay(read,paths,day,rec);
   const {chans,unknown,gaps,normal,motion}=idx;
   const error=unknown.length ? (rec ? 'Cam '+unknown.map(x=>x.n).join(', ')+' · ' : '')+unknown[0].error : null;
@@ -84,8 +93,8 @@ export async function inspect(read: Read, paths: Paths, day: string, rec: boolea
   const prior=dayWindow(new Date(Date.parse(day+'T12:00:00Z')-7*86400000).toISOString().slice(0,10))[0];
   const week_old=retention && !error && recorded_s ? await segments(read,path,rec,prior+43200,prior+46800).then(x=>x.length>0).catch(()=>null) : null;
   const history=retention && !error && recorded_s ? await held(read,path,rec) : emptyHistory;
-  const row={...disk,...history,reached:!error,error,recorded_s,segments:error?null:normal,motion_events:error?null:motion,
-    week_old, gaps:error?null:gaps, day_s:e-b, placement};
+  const row={...disk,...history,reached:!error,error:error??storageError,recorded_s,segments:error?null:normal,motion_events:error?null:motion,
+    week_old, gaps:error?null:gaps, day_s:e-b, placement, storage_unread:!!storageError};
   const verdict=error ? {verdict:placement==='SHOP'?'grey':'amber',reason:'Recording check incomplete · '+error}
     : rec ? judgeRecorder({placement,hdd_num:disk.sd_num,hdd_status:disk.sd_status,total_mb:disk.total_mb,
       chans,week_old,days_held:history.days_held,day_s:e-b}) : judge(row);

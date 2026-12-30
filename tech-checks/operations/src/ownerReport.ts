@@ -13,7 +13,7 @@ import type {ManagerSnapshot} from './managerBridge';
 import type {RouterDetails} from './routerDetails';
 import {unitKeyOf} from './routerDetails';
 import type {SdReport} from './sdCards';
-import {pdfMeasure, sdRows, sdTally, shortCam} from './sdReport';
+import {pdfMeasure, sdIssues, sdNightsText, sdRows, shortCam} from './sdReport';
 import type {DeskJob, DeskPo} from './workDesk';
 
 export const NOTES_MAX = 1000;
@@ -93,13 +93,16 @@ export function ownerReport(src: OwnerSources, now = Date.now()): OwnerReport {
   // ---- Recording: last night's SD card check.
   if (src.sd === null) missing.push('SD card check');
   else if (src.sd) {
-    const rowsAll = sdRows(src.sd.cameras, null, now), t = sdTally(rowsAll);
-    const red = rowsAll.filter(x => x.verdict === 'red').sort((a, c) => natural.compare(a.unit, c.unit) || natural.compare(a.camera, c.camera));
-    const c = capped(red.map((x): Line => ({text: x.unit + ' \u00b7 ' + shortCam(x.unit, x.camera) + (x.customer ? ' \u00b7 ' + text(x.customer, 60) : ''), sub: text(x.reason, 200), bad: true})), 'camera');
+    /* 29 Dec 2026: the SD tab's own count, units with a card or recording problem (sdIssues), so the two agree */
+    const rowsAll = sdRows(src.sd.cameras, null, now);
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
+    const i = sdIssues(rowsAll, src.sd, today);
+    const c = capped(i.card.map((u): Line => ({text: u.unit + (u.customer ? ' \u00b7 ' + text(u.customer, 60) : '') + (i.known && u.nights != null ? ' \u00b7 ' + sdNightsText(u.nights) : ''),
+      sub: text(u.rows.map(x => shortCam(u.unit, x.camera) + ': ' + x.reason).join(' \u00b7 '), 200), bad: true})), 'unit');
     sections.push({key: 'sd', title: 'Recording', asOf: 'SD card check for ' + dayShort(src.sd.day), facts: [
-      {label: 'Recorded all day', value: String(t.green)}, {label: 'Send a tech', value: String(t.red), bad: t.red > 0}, {label: 'Login refused', value: String(t.login), bad: t.login > 0},
-      {label: 'Offline', value: String(t.offline), bad: t.offline > 0}, {label: 'Review', value: String(t.amber)}],
-      lines: c.lines, more: c.more, note: 'COS read each camera\u2019s recording list. Playback was not tested.'});
+      {label: 'Units passed', value: String(i.passed)}, {label: 'Card or recording problems', value: String(i.card.length), bad: i.card.length > 0},
+      {label: 'COS could not read', value: String(i.access.length)}, {label: 'Not a card problem', value: String(i.power.length)}],
+      lines: c.lines, more: c.more, note: 'COS read each camera\u2019s recording list. Playback was not tested. Units that lost power or are offline are on the Board.'});
   }
 
   // ---- Work this week: IT jobs (Jobs and POs).

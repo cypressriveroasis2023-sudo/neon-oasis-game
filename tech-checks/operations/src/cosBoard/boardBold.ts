@@ -547,6 +547,23 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .sdfacts>span>.fi{width:16px;height:16px;border-radius:5px;box-shadow:none}
 .sdfacts>span>.fi svg{width:11px;height:11px;stroke-width:2.6}
 .sdpill{font-size:10.5px;padding:3px 8px}
+/* SD cards, 29 Dec 2026: only card problems are loud; the rest are quiet tiles; nights and Tech scheduled per unit */
+.sdstat.sdsoft{background:#1a2130;border:1px solid rgba(255,255,255,.10)}
+.sdstat.sdsoft.sd-login b{color:#c4b0ff}.sdstat.sdsoft.sd-offline b{color:#c6cfdc}.sdstat.sdsoft.sd-amber b{color:#ffd36a}
+.sdstat.sdjob.sdzero{background:#14261c;border:1px solid rgba(63,210,127,.35)}.sdstat.sdjob.sdzero b{color:#3fd27f}
+.sdhright{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.sdnights{display:inline-block;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.08);color:#c6cfdc;font-size:11.5px;font-weight:850;white-space:nowrap}
+.sdnights.new{background:#e3262d;color:#fff}
+.sdsched{padding:10px 16px;border-top:1px solid rgba(255,255,255,.06);display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;font-size:13px;color:#c6cfdc}
+.sdsched.open{display:block}.sdsched.on{background:rgba(127,176,255,.08)}.sdsched.on b{color:#7fb0ff}
+.sdschedrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.sdschedrow label{display:flex;align-items:center;gap:6px;font-weight:750}
+.sdschedrow input{min-height:40px;border-radius:10px;border:1px solid #5b86c9;background:#0d1320;color:#fff;padding:0 10px;font:inherit}
+.sdschedrow input[type=text]{flex:1 1 200px}
+.sdkind{padding:10px 16px;margin:0;border-top:1px solid rgba(255,255,255,.06);font-size:13px;color:#c6cfdc}
+.sdheadsub{margin-top:-4px}
+#sdBody .sdunit .sdmeta.sdmore{margin:0;padding:10px 16px 14px;font-size:12.5px;color:#9fb0c8}
+.sdokdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#3fd27f;margin-left:10px;vertical-align:middle;box-shadow:0 0 12px #3fd27f}
 
 
 /* ---------- one look everywhere (James, 11 Dec 2026: "the icons with the light behind them ... on the tabs and on all the other things") ---------- */

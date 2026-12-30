@@ -50,7 +50,7 @@ const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {sdLatestDay, sdLinkTarget} from '../sdCards';
-import {SD_GROUPS, SD_GROUP_KEY, SD_JOBS, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHeadline, sdHoursText, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../sdReport';
+import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, shortCam} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -3096,7 +3096,7 @@ let CAMSET=null;
 cleanups.push(()=>CAMSET?.destroy());
 const SCHED_CHECKS=new Map();
 /* g: which units the SD tab reports on (Helios / all but Helios / everything), kept on this device (James, 17 Dec 2026) */
-const SD = { rep:null, day:hooks.startView==="sd" && hooks.startSdDay!=="latest" ? hooks.startSdDay : null, history:null, historyFailed:false, historyGen:0, openOnLoad:hooks.startView==="sd", refreshFailed:false, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0, made:null };
+const SD = { rep:null, day:hooks.startView==="sd" && hooks.startSdDay!=="latest" ? hooks.startSdDay : null, history:null, historyFailed:false, historyGen:0, openOnLoad:hooks.startView==="sd", refreshFailed:false, f:"red", q:"", g:"all", open:new Set(), logo:null, logoAsked:false, cardsOpen:false, readGeneration:0, made:null, sched:null, schedErr:null, schedBusy:null };
 try{ if(!SD.openOnLoad) SD.g=sdGroupOf(localStorage.getItem(SD_GROUP_KEY)); if(SD.g!=="all") SD.f="all"; }catch(_){}
 /* A first report can arrive after the unit opens. Only rebuild the whole menu if
    availability changes. Otherwise update just that section, leaving editors intact. */
@@ -3985,7 +3985,7 @@ function mgTodayDraw(d){
   const vs=S.meta ? allViews() : null, all=vs && countsOf(vs), n=MG.need;
   const board=all && {at:Date.now(), official:!!S.mh, down:all.down, issues:all.issues, unknown:all.unknown, up:all.up,
     downUnits:vs.filter(v=>countable(v) && v.status==="down").map(v=>{ let why=""; try{ const p=planFor(v); why=p ? p.likely : ""; }catch(_){} return {name:v.name, site:v.site||"", why, seen:(v.u && v.u.lo ? v.u.lo*1000 : 0), power:powerFor(v)}; })};
-  const t=managerToday({...(n||{}), board:board||null, manager:d}, Date.now(), SD.rep ? sdTally(sdNow()).need : undefined);
+  const t=managerToday({...(n||{}), board:board||null, manager:d}, Date.now(), SD.rep ? sdIssues(sdNow(), SD.rep, sdToday()).card.length : undefined);
   const done={}; if(vs) for(const v of vs) if(countable(v) && v.status==="down"){ const x=doneFor(v); if(x.length) done[v.name]=x; }
   const ops=opsBoard({...(n||{}), board:board||null, manager:d, done}, Date.now());
   const reading=(typeof MGK.needs==="function" && !n) || !S.meta;
@@ -5694,7 +5694,7 @@ async function loadSd(){
     SD.rep = r.data; SD.refreshFailed=false;
     $("tabSd").hidden=false; sdBadge();
     /* open on the first job that has something in it, for the units this device reports on */
-    if(SD.f==="red"){ const k=sdTally(sdGroupCameras(sdNow(), SD.g)); SD.f = SD_JOBS.find(key=>k[key]) || "all"; }
+    if(SD.f==="red"){ const i=sdIssues(sdGroupCameras(sdNow(), SD.g), SD.rep, sdToday()); SD.f = i.card.length ? "card" : "all"; }
     const sc=r.data.schedule, st=$("tabSched");
     if(sc){ const g=sc.counts.gap; st.hidden=false; st.textContent = g ? "Schedules "+g : "Schedules"; st.classList.toggle("alert", g>0); }
     if(SD.openOnLoad){ SD.openOnLoad=false; setView("sd"); }
@@ -5713,6 +5713,7 @@ function sdVisible(){ return !SD.day || SD.day===SD.rep?.day ? SD.rep : SD.histo
 function sdIsHistorical(){ return !!SD.day && SD.day!==SD.rep?.day; }
 function sdVisibleFailed(){ return sdIsHistorical() ? SD.historyFailed : SD.refreshFailed; }
 function sdNow(rep=SD.rep){ return rep ? sdRows(rep.cameras, rep===SD.rep ? WALL.cams : null, Date.now()) : []; }
+const sdToday = () => new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Chicago",year:"numeric",month:"2-digit",day:"2-digit"}).format(Date.now());
 function sdClearFile(){ if(SD.made?.url) URL.revokeObjectURL(SD.made.url); SD.made=null; }
 async function loadSdHistory(){
   if(!SD.day || !sdIsHistorical()) return;
@@ -5747,9 +5748,10 @@ function sdDateControls(){
 }
 function sdBadge(){
   const t=$("tabSd"); if(!t || !SD.rep) return;
-  const k=sdTally(sdNow()), incomplete=sdWarnings(SD.rep, Date.now(), SD.refreshFailed).length>0;
-  t.textContent = k.need ? "SD cards "+k.need : incomplete ? "SD cards · Check" : "SD cards";
-  t.classList.toggle("alert", k.need>0 || incomplete);
+  /* 29 Dec 2026: the number is units with a card or recording problem, not every camera that did not pass */
+  const n=sdIssues(sdNow(), SD.rep, sdToday()).card.length, incomplete=sdWarnings(SD.rep, Date.now(), SD.refreshFailed).length>0;
+  t.textContent = n ? "SD cards "+n : incomplete ? "SD cards · Check" : "SD cards";
+  t.classList.toggle("alert", n>0 || incomplete);
 }
 /* The COS wordmark for the report file, made once (a small JPEG on the header's own dark blue). */
 function sdLogo(){
@@ -5799,9 +5801,19 @@ function drawSd(){
   sdLogo();
   const c=r.counts, day=new Date(r.day+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"long",month:"short",day:"numeric",year:"numeric",timeZone:"UTC"});
   const hours=sdDayHours(r.day), warnings=sdWarnings(r, Date.now(), sdVisibleFailed(), sdIsHistorical());
-  const every=sdNow(r), mine=sdGroupCameras(every, SD.g), k=sdTally(mine), n=key=>k[key]||0;
+  const every=sdNow(r), mine=sdGroupCameras(every, SD.g);
   const want=squash(SD.q);
-  const shown=mine.filter(x=>(SD.f==="all" || x.verdict===SD.f) && (!want || [x.unit,x.camera,x.customer].some(v=>v && squash(v).includes(want))));
+  const match=x=>!want || [x.unit,x.camera,x.customer].some(v=>v && squash(v).includes(want));
+  /* 29 Dec 2026 (James: "It's showing issues all the time"; chose A): units, not cameras, and only card or recording
+     problems are counted. Power / offline units are the Board's, COS-could-not-read is unknown, Tech scheduled waits. */
+  const today=sdToday(), iss=sdIssues(mine, r, today);
+  if(!["card","access","power","later","all"].includes(SD.f)) SD.f = iss.card.length ? "card" : "all";
+  const KIND={card:["Card or recording problems","No recording, missing hours with power on, or a card warning.",iss.card,"sd-red"],
+    access:["COS could not read","Unknown, not failed. COS tries again tonight.",iss.access,"sd-login"],
+    power:["Not a card problem","Lost power or offline. Follow it on the Board.",iss.power,"sd-offline"],
+    later:["Tech scheduled","Left out of the count until the date shown.",iss.later,"sd-amber"]};
+  const issueList = SD.f==="all" ? null : KIND[SD.f][2].filter(u=>!want || squash(u.unit).includes(want) || (u.customer && squash(u.customer).includes(want)) || u.rows.some(match));
+  const shown=mine.filter(match);
   const list=sdUnits(shown);
   const gb = sdGbText;
   const fact = (icon, tone, text) => { const i=boldIcon(icon); i.style.setProperty("--tone",tone); return h("span",null,i,text); };
@@ -5869,30 +5881,22 @@ function drawSd(){
      one quiet line; card sizes sit at the bottom. Tapping a job shows those cameras below.
      James, 17 Dec 2026: three buttons on top split the same report into Helios / all but Helios / everything, each with
      its own answer, jobs, list and report file. The jobs are slim rows so the list starts on the first phone screen. */
-  const head=sdHeadline(k, SD.g);
-  const answer = h("h2",null, head.count ? h("em",{class:head.ok && !warnings.length?"ok":"",text:head.count}) : null, head.rest);
-  const SD_JOB={
-    red:["Priority review","Check the recording schedule and playback. Preserve needed footage before servicing storage."],
-    novideo:["Check live picture","The picture request failed. Test playback separately."],
-    login:["Check access","IT should verify the connection and permissions, then retry."],
-    offline:["Get it back online","Check power and the router. Recording status is unknown."],
-    amber:["Review results","Check the warning or follow up on an incomplete read."]
-  };
+  const head=sdIssueHeadline(iss);
+  const answer = h("h2",null, head.count ? h("em",{text:head.count}) : null, head.rest, head.ok && !warnings.length ? h("span",{class:"sdokdot","aria-hidden":"true"}) : null);
   const listTop=()=>{ const t=$("sdBody") && $("sdBody").querySelector(".sdlisthead"); if(t && t.scrollIntoView) t.scrollIntoView({block:"start",behavior:"smooth"}); };
   const pick=key=>{ SD.f = SD.f===key ? "all" : key; drawSd(); listTop(); };
-  const job=key=>h("button",{class:"sdstat sdjob sd-"+key,type:"button","aria-pressed":String(SD.f===key),onclick:()=>pick(key)},
-    h("b",{text:String(n(key))}),h("span",{text:SD_JOB[key][0]}),h("small",{text:SD_JOB[key][1]}),h("i",{class:"sdgo",text:SD.f===key ? "Showing" : "Show"}));
-  const quiet=(key,label)=>h("button",{class:"sdstat sdquiet sd-"+key,type:"button","aria-pressed":String(SD.f===key),onclick:()=>pick(key)},h("b",{text:String(n(key))}),h("span",{text:label}));
-  const showing = SD.f==="all" ? "All cameras" : SD.f==="green" ? "Passed" : SD.f==="grey" ? "Outside field totals" : SD_JOB[SD.f] ? SD_JOB[SD.f][0] : SD_WORDS[SD.f];
-  const jobs=SD_JOBS.filter(key=>n(key));
+  const job=key=>{ const [label,sub,units,tone]=KIND[key];
+    return h("button",{class:"sdstat sdjob "+tone+(key==="card" ? (units.length ? "" : " sdzero") : " sdsoft"),type:"button","data-k":key,"aria-pressed":String(SD.f===key),onclick:()=>pick(key)},
+      h("b",{text:String(units.length)}),h("span",{text:label}),h("small",{text:key==="card" && iss.known && units.length ? iss.fresh+" new last night. "+sub : sub}),h("i",{class:"sdgo",text:SD.f===key ? "Showing" : "Show"})); };
+  const showing = SD.f==="all" ? "Every unit" : KIND[SD.f][0];
   const groupBtn=g=>{
-    const t = g.key===SD.g ? k : sdTally(sdGroupCameras(every, g.key));
-    const line = !t.eligible ? "No eligible checks" : t.green+" of "+t.eligible+" passed";
-    return h("button",{class:"sdgroup"+(t.need || warnings.length ?" need":""),type:"button","data-g":g.key,"aria-pressed":String(SD.g===g.key),onclick:()=>{
-      if(SD.g!==g.key){ SD.g=g.key; SD.f="all"; SD.q=""; try{ localStorage.setItem(SD_GROUP_KEY,g.key); }catch(_){} }
-      drawSd(); }},h("b",{text:g.label}),h("span",{text:line}),t.need ? h("i",{text:t.need+" to do"}) : null);
+    const t = g.key===SD.g ? iss : sdIssues(sdGroupCameras(every, g.key), r, today), n=t.card.length;
+    const line = n ? n+" card problem"+(n===1?"":"s") : "No card problems";
+    return h("button",{class:"sdgroup"+(n || warnings.length ?" need":""),type:"button","data-g":g.key,"aria-pressed":String(SD.g===g.key),onclick:()=>{
+      if(SD.g!==g.key){ SD.g=g.key; SD.f="red"; SD.q=""; try{ localStorage.setItem(SD_GROUP_KEY,g.key); }catch(_){} }
+      SD.f = sdIssues(sdGroupCameras(every, g.key), r, today).card.length ? "card" : "all";
+      drawSd(); }},h("b",{text:g.label}),h("span",{text:line}));
   };
-  const info=sdGroupInfo(SD.g);
   const getBtn=h("button",{class:"sdpdf",type:"button",id:"sdGet"},boldIcon("sd"),(sdOnPhone() ? "Get " : "Save ")+(SD.g==="helios" ? "the Helios report" : SD.g==="rest" ? "the report without Helios" : "the full report"));
   getBtn.addEventListener("click",()=>{ void sdReportFile(SD.g); });
   /* the file just made: save it again (to this computer or phone) or open it to read or print */
@@ -5900,6 +5904,53 @@ function drawSd(){
   const madeRow = made ? h("div",{class:"sdmade",id:"sdMade"},h("span",null,made.shared ? "Shared " : "Saved to Downloads: ",h("b",{text:made.name})),
     h("a",{class:"sdmadebtn",href:made.url,download:made.name,id:"sdSaveAgain"},"Save again"),
     h("a",{class:"sdmadebtn",href:made.url,target:"_blank",rel:"noopener",id:"sdOpen"},"Open")) : null;
+  /* "Tech scheduled" (29 Dec 2026): Owner or IT puts a unit aside until a date; it comes back by itself if not fixed. */
+  const addDays=(day,n)=>new Date(Date.parse(day+"T12:00:00Z")+n*86400000).toISOString().slice(0,10);
+  const niceDay=day=>new Date(day+"T12:00:00Z").toLocaleDateString("en-US",{weekday:"short",month:"short",day:"numeric",timeZone:"UTC"});
+  const saveSchedule=async(unit,until,note)=>{
+    if(!hooks.sdSchedule){ toast("Tech scheduled is not available here."); return; }
+    SD.schedBusy=unit; drawSd();
+    const res=await hooks.sdSchedule(unit,until,note);
+    SD.schedBusy=null;
+    if(res && res.ok){ SD.sched=null; SD.schedErr=null; toast(until ? unit+" is Tech scheduled until "+niceDay(until)+"." : unit+" is back in the count."); await loadSd(); return; }
+    SD.schedErr={unit,text:res && res.error ? res.error : "It could not be saved. Try again."}; drawSd();
+  };
+  const schedBox=u=>{
+    if(sdIsHistorical() || !iss.known) return null;
+    if(u.scheduled) return h("div",{class:"sdsched on"},h("span",null,h("b",{text:"Tech scheduled until "+niceDay(u.scheduled.until)}),u.scheduled.note ? " · "+u.scheduled.note : "",u.scheduled.by ? " · set by "+u.scheduled.by : ""),
+      h("button",{class:"sdall",type:"button",disabled:SD.schedBusy===u.unit,onclick:()=>{ void saveSchedule(u.unit,null,""); }},"Put it back in the count"));
+    if(SD.sched!==u.unit) return h("div",{class:"sdsched"},h("button",{class:"sdall",type:"button","data-sched":u.unit,onclick:()=>{ SD.sched=u.unit; SD.schedErr=null; drawSd(); }},"Tech scheduled"));
+    const date=h("input",{type:"date",value:addDays(today,2),min:today,max:addDays(today,60),"aria-label":"Tech scheduled until"});
+    const note=h("input",{type:"text",maxlength:"300",placeholder:"Who and when (optional)","aria-label":"Note"});
+    const err=SD.schedErr && SD.schedErr.unit===u.unit ? h("p",{class:"sdwarning",role:"alert",text:SD.schedErr.text}) : null;
+    return h("div",{class:"sdsched open"},h("p",{class:"sdsub",text:"Leave it out of the count until this date. It comes back by itself if the next nights still show it."}),
+      h("div",{class:"sdschedrow"},h("label",null,"Until ",date),note),
+      err,
+      h("div",{class:"sdschedrow"},h("button",{class:"sdpdf",type:"button",disabled:SD.schedBusy===u.unit,onclick:()=>{ void saveSchedule(u.unit,date.value,note.value); }},SD.schedBusy===u.unit ? "Saving…" : "Save"),
+        h("button",{class:"sdall",type:"button",onclick:()=>{ SD.sched=null; SD.schedErr=null; drawSd(); }},"Cancel")));
+  };
+  const kindNote=u=>{
+    if(u.kind==="power") return h("p",{class:"sdtodo sdkind"},h("b",{text:"Not a card problem: "}),"the unit lost power or is offline, so nothing could record. Follow it on the Board.");
+    if(u.kind==="access") return h("p",{class:"sdtodo sdkind"},(u.nights||0)>=3
+      ? [h("b",{text:"COS has tried "+u.nights+" nights. "}),"IT: open the camera's web page, Storage: check the SD card is in and the COS account may read it."]
+      : [h("b",{text:"Unknown, not failed. "}),"COS tries again tonight."]);
+    return null;
+  };
+  const issueCard=u=>{
+    const where=[u.customer].filter(Boolean).join(" · ");
+    const told=new Set();
+    const nights = iss.known && u.nights!=null ? h("span",{class:"sdnights"+(u.nights===1 ? " new" : ""),text:sdNightsText(u.nights)}) : null;
+    return h("div",{class:"sdunit sd-"+(u.kind==="card" ? "red" : u.kind==="access" ? "login" : u.kind==="power" ? "grey" : "amber")},
+      h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:where})),
+        h("div",{class:"sdhright"},nights,h("button",{class:"sdopen",type:"button",onclick:ev=>{ ev.preventDefault(); openByName(u.unit,true); }},"Open unit"))),
+      kindNote(u), u.kind==="card" ? schedBox(u) : null,
+      ...(u.kind==="power" ? u.rows.slice(0,1) : u.rows).map(x=>camRow({unit:u.unit},x,told)),
+      u.kind==="power" && u.rows.length>1 ? h("p",{class:"sdmeta sdmore",text:"+ "+(u.rows.length-1)+" more camera"+(u.rows.length===2?"":"s")+" on this unit, the same."}) : null);
+  };
+  const laterCard=u=>h("div",{class:"sdunit sd-amber"},h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:u.customer||""})),
+      h("div",{class:"sdhright"},iss.known && u.nights!=null ? h("span",{class:"sdnights",text:sdNightsText(u.nights)}) : null,h("button",{class:"sdopen",type:"button",onclick:()=>openByName(u.unit,true)},"Open unit"))),
+    schedBox(u), h("p",{class:"sdmeta sdmore",text:u.rows.map(x=>shortCam(u.unit,x.camera)+": "+x.reason).join(" · ")}));
+  const sections=["card","access","power","later"].filter(key=>key==="card" || KIND[key][2].length);
   box.replaceChildren(
     h("div",{class:"sdtop sdhero"},h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · "+day),
       sdDateControls(),
@@ -5907,20 +5958,22 @@ function drawSd(){
       warnings.length ? h("p",{class:"sdwarning",role:"status",text:warnings.join(" ")}) : null,
       h("div",{class:"sdgroups",role:"group","aria-label":"Which units to report on"},...SD_GROUPS.map(groupBtn)),
       answer,
-      h("div",{class:"sdreport"},getBtn,h("small",{text:k.units+" unit"+(k.units===1?"":"s")+", "+k.cameras+" "+(k.cameras===1?"entry":"entries")+". "+(sdOnPhone() ? "A PDF made on this phone to save or send." : "A PDF saved to this computer's Downloads folder, ready to attach to an email.")})),
+      head.sub ? h("p",{class:"sdsub sdheadsub",text:head.sub}) : null,
+      h("div",{class:"sdacts",role:"group","aria-label":"What to show"},...sections.map(job)),
+      h("div",{class:"sdquiets"},h("button",{class:"sdstat sdquiet sd-green",type:"button","aria-pressed":String(SD.f==="all"),onclick:()=>pick("all")},h("b",{text:String(iss.passed)}),h("span",{text:"units passed · show every unit"}))),
+      h("div",{class:"sdreport"},getBtn,h("small",{text:(sdOnPhone() ? "A PDF made on this phone to save or send." : "A PDF saved to this computer's Downloads folder, ready to attach to an email.")})),
       madeRow,
-      h("p",{class:"sdsub",text: k.need ? k.need+(k.need===1?" needs review. ":" need review. ")+(k.unverified ? "Recording duration unknown for "+k.unverified+"." : "") : "No issues listed for this selection."}),
-      jobs.length ? h("div",{class:"sdacts"},...jobs.map(job)) : null,
-      h("div",{class:"sdquiets"},quiet("green","passed"),quiet("grey","outside field totals")),
       h("p",{class:"sdmeta",text:["COS reads storage and recording lists. A live picture does not verify recorded playback.", Number.isFinite(Date.parse(r.checkedAt)) ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "",
         SD.g==="all" && c.underWeek ? c.underWeek+" with estimated retention under a week." : "",
         r.mailed ? "A report for this day was emailed." : ""].filter(Boolean).join(" ")})),
-    h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+list.length+" "+(SD.g==="helios"?"Helios ":"")+"unit"+(list.length===1?"":"s")),
-      SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show all "+mine.length) : null),
+    h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+(issueList ? issueList.length : list.length)+" "+(SD.g==="helios"?"Helios ":"")+"unit"+((issueList ? issueList.length : list.length)===1?"":"s")),
+      SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show every unit") : null),
     /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
     h("p",{class:"sdkey"},h("b",{text:"The ring shows "}),"listed recording time (hours:minutes) out of "+hours+" hours Central. A recorder shows its shortest channel. Passing allows less than 10 minutes missing in total."),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
-    list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text:"No matching results. Check the filters or choose Show all."}),
+    issueList ? (issueList.length ? h("div",{class:"sdlist"},issueList.map(SD.f==="later" ? laterCard : issueCard))
+        : h("div",{class:"empty",text:SD.f==="card" ? "No card or recording problems for these units." : "Nothing here."}))
+      : list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text:"No matching results. Check the filters or choose Show every unit."}),
     ...[sdIsHistorical()?null:cardsBox(r.cards)].filter(Boolean));
 }
 /* Saved Watchful comparisons. The tab groups equal hours, the unit card keeps each individual day. */

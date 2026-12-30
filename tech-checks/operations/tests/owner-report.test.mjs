@@ -78,8 +78,8 @@ test('IT work and POs count only this week; a PO total is the approved limits', 
 test('recording, investigations and handoffs come from their own tools', () => {
   const r = ownerReport(all({manager: manager({gaps: gaps({late: [{units: ['SYNTHETIC 908'], from: 'Synthetic IT', to: 'Synthetic Service', state: 'sent', hours: 50}]})})}), now);
   const rec = section(r, 'sd'), cases = section(r, 'cases'), trucks = section(r, 'trucks');
-  assert.deepEqual([fact(rec, 'Recorded all day'), fact(rec, 'Send a tech')], ['1', '1']);
-  assert.match(rec.lines[0].text, /^SYNTHETIC 904 \u00b7 Cam 2/);
+  assert.deepEqual([fact(rec, 'Units passed'), fact(rec, 'Card or recording problems')], ['1', '1']);
+  assert.match(rec.lines[0].text, /^SYNTHETIC 904/); assert.match(rec.lines[0].sub, /^Cam 2: Nothing was recorded\./);
   assert.deepEqual([fact(cases, 'Opened'), fact(cases, 'Ready for approval'), fact(cases, 'Stopped')], ['3', '1', '1']);
   assert.equal(cases.lines.length, 2);
   assert.deepEqual([fact(trucks, 'Handoffs this week'), fact(trucks, 'Handoffs waiting'), fact(trucks, 'Morning checks done')], ['1', '1', '0 of 1']);

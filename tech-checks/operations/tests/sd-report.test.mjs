@@ -80,7 +80,7 @@ test('the Helios report file is a real PDF holding only Helios units', async () 
   assert.equal(new TextDecoder('latin1').decode(bytes.slice(0, 8)), '%PDF-1.4');
   const pages = await pdfText(bytes), all = pages.join(' ');
   assert.match(all, /HELIOS SD CARD REPORT/); assert.match(all, /Recordings for Wednesday, Dec 16, 2026/);
-  assert.match(all, /1 of 4 Helios checks passed\./); assert.match(all, /NEEDS SOMEONE \(3\)/); assert.match(all, /NO PICTURE/);
+  assert.match(all, /2 units have a card or recording problem\./); assert.match(all, /CARD OR RECORDING PROBLEMS \(2 UNITS\)/); assert.match(all, /Live picture failed/);
   assert.match(all, /ALL ENTRIES \(5 ON 3 UNITS\)/); assert.match(all, /HELIOS 013/); assert.match(all, /In the shop/);
   assert.doesNotMatch(all, /SPOTTER|RANGER/);
   assert.equal((all.match(/What to do: Request a new live picture/g) || []).length, 1);   // once for the unit, not per camera
@@ -91,7 +91,7 @@ test('the report without Helios leaves every Helios out, and a long report runs 
   const many = Array.from({length: 180}, (_, i) => cam(100 + i, 'SPOTTER ' + String(100 + Math.floor(i / 2)), 'SPOTTER ' + (100 + Math.floor(i / 2)) + ' / Cam ' + (i % 2 + 1), 'green'));
   const pages = await pdfText(buildSdPdf({report: {...report, cameras: [...cameras, ...many]}, group: 'rest', wall, now: NOW}));
   assert.ok(pages.length >= 4);
-  assert.doesNotMatch(pages.join(' '), /HELIOS \d/); assert.match(pages[0], /SD CARD REPORT, ALL BUT HELIOS/); assert.match(pages[0], /PRIORITY/);
+  assert.doesNotMatch(pages.join(' '), /HELIOS \d/); assert.match(pages[0], /SD CARD REPORT, ALL BUT HELIOS/); assert.match(pages[0], /CARD PROBLEMS/); assert.match(pages[0], /COS COULD NOT READ \(1\)/); assert.match(pages[0], /NOT A CARD PROBLEM: POWER OR OFFLINE \(1\)/);
   for (const p of pages.slice(1)) { assert.match(p, /UNIT\s+CAMERA\s+SITE/); assert.match(p, /Page \d+ of \d+/); }
   assert.match(pages.join(' '), /SPOTTER 006 +HDC-4 .*932 GB\*/);   // a recorder's drive is starred
   const logo = {jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), width: 4, height: 2};
@@ -136,4 +136,45 @@ test('pending, stale, cached and inconsistent reports stay visibly qualified in 
   assert.doesNotMatch(pdf, /Nothing to do|recorded all day/);
   const dst = {...report, day:'2026-03-08'};
   assert.equal(sdWarnings(dst, Date.parse('2026-03-09T05:01:00Z')).some(w=>w.includes('yesterday')),false);
+});
+
+/* 29 Dec 2026 (James: "It's showing issues all the time"; option A): only card or recording problems count, by unit. */
+test('the tab and the morning email use the same rule for what counts as a card problem', async () => {
+  const server = await import('../../supabase/functions/cos-sd-check/rules.ts');
+  const {sdKind} = await import('../src/sdReport.ts');
+  const cases = [];
+  for (const verdict of ['red', 'novideo', 'login', 'offline', 'amber', 'green', 'grey'])
+    for (const cause of [null, 'power', 'battery', 'unitcams', 'flickerunit', 'somecams', 'camera', 'card', 'cos', 'flicker'])
+      for (const recordedS of [null, 0, 40000]) cases.push({verdict, cause, recordedS});
+  for (const c of cases) assert.equal(sdKind(c), server.sdKind(c), JSON.stringify(c));
+  assert.deepEqual(server.SD_POWER_CAUSES, (await import('../src/sdReport.ts')).SD_POWER_CAUSES);
+});
+test('units, not cameras: power and offline are left out, nights and Tech scheduled are kept', async () => {
+  const {sdIssues, sdIssueHeadline, sdRows} = await import('../src/sdReport.ts');
+  const row = (unit, verdict, extra = {}) => ({id: Math.random(), unit, camera: unit + ' / Cam 1', placement: 'FIELD', customer: 'Site', verdict, reason: 'r', todo: null, recordedS: 40000,
+    motion: null, weekOld: null, totalMb: null, freeMb: null, recorder: false, at: null, daysHeld: null, cause: null, found: null, nights: null, storageUnread: false, ...extra});
+  const cameras = [
+    row('SOLAR SPOTTER 009', 'red', {recordedS: 0, nights: 1}), row('SOLAR SPOTTER 009', 'red', {recordedS: 0, nights: 1, camera: 'b'}), row('SOLAR SPOTTER 009', 'green', {recordedS: 86400, camera: 'c'}),
+    row('SPOTTER 260', 'amber', {cause: 'somecams', nights: 6}),
+    row('HELIOS 012', 'amber', {cause: 'power', nights: 1}), row('HELIOS 012', 'amber', {cause: 'power', nights: 1, camera: 'b'}), row('HELIOS 012', 'amber', {cause: 'power', nights: 1, camera: 'c'}),
+    row('RANGER 007', 'offline', {recordedS: null, nights: 19}),
+    row('SPOTTER 263', 'login', {recordedS: null, nights: 9}),
+    row('SPOTTER 292', 'red', {recordedS: 0, nights: 3}),
+    row('SOLARSPOTTER 052', 'amber', {cause: 'cos'}),
+    row('SHOP 1', 'red', {placement: 'SHOP', recordedS: 0}),
+    row('GOOD', 'green', {recordedS: 86400})];
+  const report = {followups: true, scheduled: [{unit: 'SPOTTER 292', until: '2027-01-02', note: 'Victor Thu', by: 'James', at: null}, {unit: 'GONE', until: '2026-12-01', note: null, by: null, at: null}]};
+  const i = sdIssues(sdRows(cameras, null, Date.now()), report, '2026-12-29');
+  assert.deepEqual(i.card.map(u => u.unit), ['SOLAR SPOTTER 009', 'SPOTTER 260']);     // newest first
+  assert.equal(i.card[0].rows.length, 2); assert.equal(i.card[0].nights, 1); assert.equal(i.fresh, 1);
+  assert.deepEqual(i.later.map(u => u.unit), ['SPOTTER 292']);
+  assert.deepEqual(i.power.map(u => u.unit), ['HELIOS 012', 'RANGER 007']);
+  assert.deepEqual(i.access.map(u => u.unit), ['SPOTTER 263']);
+  assert.equal(i.passed, 2);                                                               // GOOD and the COS-restarted unit
+  const head = sdIssueHeadline(i);
+  assert.equal(head.count + head.rest, '2 units have a card or recording problem');
+  assert.equal(head.sub, '1 new last night · 1 Tech scheduled');
+  const past = sdIssues(sdRows(cameras, null, Date.now()), report, '2027-01-03');           // the date has gone by: it is back
+  assert.ok(past.card.some(u => u.unit === 'SPOTTER 292'));
+  assert.equal(sdIssueHeadline(sdIssues([], null, '2026-12-29')).rest, 'No card or recording problems');
 });
