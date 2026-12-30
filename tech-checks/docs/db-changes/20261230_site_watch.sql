@@ -10,7 +10,7 @@ create table app_private.site_watch_choices(
 create table app_private.site_watch_now(
   site_key text primary key, code text not null, row jsonb not null, first_seen timestamptz not null default now(), checked_at timestamptz not null default now());
 create table app_private.site_watch_state(
-  only boolean primary key default true check (only), ok_at timestamptz, totals jsonb, tried_at timestamptz, error text);
+  id boolean primary key default true check (id), ok_at timestamptz, totals jsonb, tried_at timestamptz, error text);
 alter table app_private.site_watch_choices enable row level security;
 alter table app_private.site_watch_now enable row level security;
 alter table app_private.site_watch_state enable row level security;
@@ -34,13 +34,13 @@ begin
     first_seen=case when t.code=excluded.code then t.first_seen else now() end;
   get diagnostics n = row_count;
   delete from app_private.site_watch_now where site_key not in (select r->>'key' from jsonb_array_elements(p_rows) r where r->>'key' is not null);
-  insert into app_private.site_watch_state(only, ok_at, totals, tried_at, error) values (true, now(), p_totals, now(), null)
-    on conflict (only) do update set ok_at=now(), totals=excluded.totals, tried_at=now(), error=null;
+  insert into app_private.site_watch_state(id, ok_at, totals, tried_at, error) values (true, now(), p_totals, now(), null)
+    on conflict (id) do update set ok_at=now(), totals=excluded.totals, tried_at=now(), error=null;
   return n;
 end $$;
 create function public.cos_site_watch_failed_v1(p_error text) returns void language sql security definer set search_path='' as $$
-  insert into app_private.site_watch_state(only, tried_at, error) values (true, now(), left(p_error,120))
-    on conflict (only) do update set tried_at=now(), error=excluded.error;
+  insert into app_private.site_watch_state(id, tried_at, error) values (true, now(), left(p_error,120))
+    on conflict (id) do update set tried_at=now(), error=excluded.error;
 $$;
 create function public.cos_site_watch_read_v1() returns jsonb language sql stable security definer set search_path='' as $$
   select jsonb_build_object('okAt', s.ok_at, 'triedAt', s.tried_at, 'error', s.error, 'totals', s.totals,
