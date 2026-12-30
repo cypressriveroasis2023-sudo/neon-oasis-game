@@ -76,3 +76,6 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-
 
 /* Separate team reminders; the customer picker stays unchanged. */
 .staff-text-panel{margin:0 0 12px;min-width:0}.staff-text-body{display:grid;gap:12px;max-width:680px}.staff-text-panel button.secondary{min-height:44px;align-self:start}.staff-text-audit li{overflow-wrap:anywhere}.staff-text-panel h4{margin:0;font-size:16px}.staff-text-body select,.staff-text-body input,.staff-text-body textarea{width:100%;min-width:0;box-sizing:border-box}
+.tech-text-card .tech-text-people{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.tech-text-card .tech-text-people button{min-height:44px}
+.tech-text-card .tech-text-people small{opacity:.75;font-weight:400}

@@ -28,6 +28,11 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
       if(b.action==='send')return route.fulfill({headers,json:{...data,result:{state:'unknown'},recent:[{id:b.request,name:'Sample Technician',last4:'0123',kind:b.kind,reference:b.reference,state:'unknown',at:'2026-12-23T16:00:00Z'}]}});
       return route.abort('blockedbyclient');
     }
+    if(url.pathname.endsWith('/functions/v1/cos-tech-text')){
+      const b=request.postDataJSON();state.techText=(state.techText||[]).concat([b]);
+      if(b.action==='people')return route.fulfill({headers,json:{ok:true,me:'Synthetic Owner',people:[{id:'22222222-2222-4222-8222-222222222222',name:'Victor Fixture',role:'it',last4:'0237'},{id:'33333333-3333-4333-8333-333333333333',name:'Josh Fixture',role:'service',last4:'7781'}],recent:[]}});
+      return route.fulfill({headers,json:{ok:true,results:b.to.map(()=>({name:'Victor Fixture',sent:true}))}});
+    }
     if(url.pathname.endsWith('/functions/v1/cos-text-blast')){
       const b=request.postDataJSON();state.calls.push(b);
       if(request.headers().authorization!=='Bearer synthetic-test-only')return route.fulfill({status:401,headers,json:{error:'Sign in to COS to continue.'}});
@@ -386,4 +391,20 @@ test('owner-only test welcome requires a separate confirmation and keeps ordinar
  await panel.getByRole('button',{name:'Confirm owner-only test welcome'}).click();await expect(panel.locator('.tbd-say')).toHaveText('Accepted by Dialpad');
  const calls=state.staff.filter(c=>c.action==='test_welcome');expect(calls).toHaveLength(1);expect(Object.keys(calls[0]).sort()).toEqual(['action','request']);expect(state.staff.filter(c=>c.action==='send')).toEqual([]);expect(state.calls.filter(c=>c.action==='send')).toEqual([]);expect(state.errors).toEqual([]);
  await fits(app);
+});
+
+test('Text customers lists the techs COS can text and opens the Text a tech sheet',async({page})=>{
+ const {app,state}=await mount(page);
+ const card=app.getByRole('region',{name:'Text your techs'});
+ await expect(card.getByRole('button',{name:/^Text Victor Fixture/})).toBeVisible();
+ await expect(card.getByRole('button',{name:/^Text Josh Fixture/})).toBeVisible();
+ await card.getByRole('button',{name:/^Text Victor Fixture/}).click();
+ const sheet=app.getByRole('dialog');
+ await expect(sheet.locator('.ttx-person[aria-pressed=true]')).toContainText('Victor Fixture');
+ await sheet.getByLabel('Message',{exact:true}).fill('Please call the office when you can.');
+ await sheet.getByRole('button',{name:/^Send/}).click();
+ await expect(sheet).toContainText('Texted Victor Fixture.');
+ expect(state.techText.filter(c=>c.action==='send')).toEqual([{action:'send',to:['22222222-2222-4222-8222-222222222222'],text:'Please call the office when you can.'}]);
+ await fits(app);
+ expect(state.errors).toEqual([]);
 });
