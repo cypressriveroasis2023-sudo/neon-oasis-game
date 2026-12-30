@@ -102,3 +102,36 @@ export async function readSchedules(token: string, budgetMs = 100_000) {
   }));
   return { sites: sites.length, read: out, failed };
 }
+
+/** Every live site with how it is set right now (arm mode, how many cameras). One read. Used by cos-site-watch. */
+export async function readSites(token: string) {
+  const H = { authorization: `Bearer ${token}`, accept: "application/json", "X-Tenant-Id": TENANT };
+  const r = await wf(ADMIN + "Monitoring/projects/search?PageNumber=1&PageSize=500&SortBy=name&SortDir=Ascending&Filter.Operator=And&includeArchived=false", { headers: H });
+  const j: any = await r.json().catch(() => null);
+  if (!r.ok || !Array.isArray(j?.rows)) throw new Error(`watchful: site list HTTP ${r.status}`);
+  if (Number(j.totalRows) > j.rows.length) throw new Error("watchful: site list came back cut short");
+  return (j.rows as any[]).filter((x) => x?.companyId === CUSTOMER && !x.archivedAt).map((x) => ({ id: String(x.id), name: String(x.name ?? "").trim(), address: String(x.address1 ?? ""),
+    profile: String(x.armProfile ?? ""), devices: Number(x.secondaryDevicesCount) || 0, disarmedUntil: typeof x.disarmedUntil === "string" ? x.disarmedUntil : null }));
+}
+/** One site: who monitors it, its Stages account and how many minutes a week it is armed. */
+export async function readSiteDetail(token: string, id: string) {
+  const H = { authorization: `Bearer ${token}`, accept: "application/json", "X-Tenant-Id": TENANT };
+  const r = await wf(ADMIN + `Customer/${CUSTOMER}/project/${encodeURIComponent(id)}`, { headers: H });
+  const p: any = (await r.json().catch(() => null))?.project;
+  if (!r.ok || !p) return null;
+  const s = p.schedule, size = Number(s?.blockSize);
+  const off = Array.isArray(s?.blocks) ? new Set(s.blocks.filter((b: any) => b?.active === false).map((b: any) => `${b.dayOfWeek}:${b.blockIdx}`)).size : null;
+  const acct = Object.values(p.externalServiceOptions ?? {}).map((x: any) => x?.monitoring_center_id).find((x) => typeof x === "string" && x);
+  return { companies: (Array.isArray(p.monitoringCompanies) ? p.monitoringCompanies : []).map((c: any) => String(c?.monitoringCompanyName ?? "")).filter(Boolean),
+    armedMinutes: off === null || !(size > 0) ? null : Math.max(0, 7 * 1440 - off * size), account: (acct as string) ?? null };
+}
+/** One site's own log, newest first: who changed its arm mode and when. */
+export async function readSiteLog(token: string, id: string) {
+  const H = { authorization: `Bearer ${token}`, accept: "application/json", "X-Tenant-Id": TENANT };
+  const q = new URLSearchParams({ PageNumber: "1", PageSize: "50", SortBy: "occurred", SortDir: "Descending", "Filter.Operator": "And",
+    "Filter.Filters[0][action]": "Eq", "Filter.Filters[0][field]": "projectId", "Filter.Filters[0][value]": id,
+    "Filter.Filters[1][action]": "Eq", "Filter.Filters[1][field]": "action", "Filter.Filters[1][value]": "ArmProfileChanged" });
+  const r = await wf(ADMIN + "Monitoring/project/audit/search?" + q, { headers: H });
+  const j: any = await r.json().catch(() => null);
+  return r.ok && Array.isArray(j?.rows) ? j.rows as any[] : [];
+}
