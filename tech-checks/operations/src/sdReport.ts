@@ -112,7 +112,7 @@ export function sdVisitText(u: SdIssueUnit, place: {site?: string | null; addres
 }
 /* Two weeks of video (James, 30 Dec 2026: "I definitely need at least 2 weeks of footage for all these cameras and NVR
    units"). cos-sd-check rules.ts keepKind / keepReport are the same rule; a test holds the two together.
-   ok = 14 days or more; climbing = COS lowered its data in the last 16 days; filling = the card is not full yet;
+   ok = 14 days or more; climbing = COS lowered its data in the last 16 days; filling = the card or recorder drive is not full yet;
    card = a full card that cannot get there (128 GB or smaller, or still short 16 days after COS lowered it): send a tech;
    lower = full and COS has not lowered its data yet. */
 export type KeepKind = 'ok' | 'climbing' | 'filling' | 'card' | 'lower';
@@ -123,7 +123,7 @@ export function keepKind(x: KeepRow, now: number): KeepKind | null {
   if (x.daysHeld >= KEEP_DAYS) return 'ok';
   const at = Date.parse(x.loweredAt ?? ''), since = Number.isFinite(at) ? (now - at) / 864e5 : null;
   if (since != null && since >= 0 && since < KEEP_WAIT_DAYS) return 'climbing';
-  const full = !x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
+  const full = typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
   if (full === false) return 'filling';
   if (since != null && since >= 0) return 'card';
   if (!x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && x.totalMb <= KEEP_SMALL_MB) return 'card';

@@ -181,7 +181,7 @@ export function sdUnitsByKind(rep: Report) {
    keepKind is the same rule; a test in the board holds the two together.
      ok        14 days or more
      climbing  COS lowered its data in the last 16 days; the old footage needs ~14 days to roll off before it shows
-     filling   the camera's card is not full yet, so the days still grow by themselves
+     filling   the card or recorder drive is not full yet (over 20% free), so the days still grow by themselves
      card      a full card that cannot get there: 128 GB or smaller, or still short 16 days after COS lowered it. Send a tech
      lower     full and COS has not lowered its data yet (COS can do it from the office) */
 export type KeepKind = 'ok' | 'climbing' | 'filling' | 'card' | 'lower';
@@ -192,7 +192,7 @@ export function keepKind(x: KeepRow, now: number): KeepKind | null {
   if (x.daysHeld >= KEEP_DAYS) return 'ok';
   const at = Date.parse(x.loweredAt ?? ''), since = Number.isFinite(at) ? (now - at) / 864e5 : null;
   if (since != null && since >= 0 && since < KEEP_WAIT_DAYS) return 'climbing';
-  const full = !x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
+  const full = typeof x.totalMb === 'number' && x.totalMb > 0 && typeof x.freeMb === 'number' ? x.freeMb / x.totalMb <= KEEP_FULL_SHARE : null;
   if (full === false) return 'filling';
   if (since != null && since >= 0) return 'card';
   if (!x.recorder && typeof x.totalMb === 'number' && x.totalMb > 0 && x.totalMb <= KEEP_SMALL_MB) return 'card';
