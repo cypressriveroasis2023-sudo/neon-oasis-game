@@ -22,3 +22,20 @@ any change) and three `retention_apply`.
 
 Rollback: POST the function `{"action":"restore","id":250,"host":"38.246.195.99","port":1400,"restore": <before of the
 retention_backup row>}`.
+
+## Rollout (James 11:54 AM CT: "yes lets go")
+
+- **37 more cameras** (the field cameras under 14 days with a full card, less the 118 GB cards that need a tech and SS023.1):
+  action `recipe`, one PUT each, cameras one after another: SmartEncodeMode 2, FrameRate no higher than 15, BitRate no
+  higher than 2048 (4096 on the ~1 TB Helios 002 / 004 cards). 37 of 37 confirmed by read-back. Old pages in
+  `rec_encode_changes` (`retention_apply` rows carry `before`).
+- **SPOTTER 274 recorder** (camera_devices 263): action `recorder`, one sign-in try; each channel's main streams (normal and
+  event) VBR, SmartEncodeMode 2, 15 fps, 2048. All 4 channels confirmed by a second read; a picture was saved at 11:59 AM
+  after the change. Old pages: `retention_backup` rows, channel 1-4.
+- **12 more recorders read and saved** (`retention_backup`, 4 channels each): SPOTTER 028, 189, 196, 211, 220, 225, 260,
+  296, 302, 304, 306, SOLARSPOTTER 285. **Not changed yet**: auto mode stopped the change and it waits for James's yes.
+- Not reached: SPOTTER 261 and 268 (timed out, as on 13 Dec); SPOTTER 221's recorder sits at .24, not .19, so both
+  functions refuse it.
+
+Rollback for a camera: action `restore` with the `before` page. For a recorder: action `recorder` with
+`restore: {"1": page, "2": page, ...}` from its `retention_backup` rows.
