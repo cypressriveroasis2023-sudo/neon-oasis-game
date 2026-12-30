@@ -14,7 +14,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
   await openWorkspace(frame, 'Tech Check');
   if (await phoneManager(frame)) {
     const phone = frame.getByRole('region', {name:'Manager Tech Check'});
-    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveText(['Text a tech','Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     await expect(phone).toContainText('1 of 2 ready');
     await phone.getByRole('button', {name:/Trucks & stock/}).click();
     await phone.getByRole('button', {name:/Avery Fixture/}).click();
@@ -22,7 +22,7 @@ test('the owner gets a Manager tab instead of a tech check, and Tech Check opens
     expect(await textOf(host, 'mgTrucks')).not.toContain('Riley Fixture');
     expect(await seen(host, 'mgSim')).toBe(false);
     await inBoard(host, root => root.getElementById('mgBack').click());
-    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(5);
+    await expect(phone.locator('.manager-phone-tile b')).toHaveCount(6);
     // The Operations board: today's work in four columns, one at a time on the phone.
     await phone.getByRole('button', {name:/Operations board/}).click();
     const ops = frame.getByRole('region', {name:'Operations board'});
@@ -567,7 +567,7 @@ test.describe('Manager phone stock navigation', () => {
     expect(await inBoard(host,root=>root.querySelector('#mgSim textarea').value)).toBe('89012600000000000044');
     await tapStock(host,'‹ Back');
     await tapStock(host,'‹ Tech Check');
-    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
+    await expect(frame.locator('.manager-phone-tile b')).toHaveText(['Text a tech','Operations board','Needs attention','Trucks & stock','Assign a check','Completed']);
     expect(await rpcCalls(page,'sim_drawer_add_v1')).toEqual([]);
     await frame.getByRole('button',{name:'More manager tools'}).click();
     await frame.getByRole('button',{name:/^Stock settings & records/}).click();
