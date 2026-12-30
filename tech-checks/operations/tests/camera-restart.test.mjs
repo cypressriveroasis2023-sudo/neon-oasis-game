@@ -40,9 +40,9 @@ test('the question names the camera and says what a Reset does', () => {
   assert.equal(resetQuestion('SPOTTER 180 / NVR', 'recorder'), 'Restart this recorder now? Every camera on it drops and nothing is recorded for about 5 minutes. No setting is changed.');
 });
 
-test('the request is exactly restart + camera + unit; lab:true is the only extra', () => {
-  assert.deepEqual(readRequest({action: 'restart', camera_id: 3322, unit: ' helios  015 '}), {cameraId: 3322, unit: 'HELIOS 015', lab: false});
-  assert.deepEqual(readRequest({action: 'restart', camera_id: 3313, unit: 'HELIOS 012', lab: true}), {cameraId: 3313, unit: 'HELIOS 012', lab: true});
+test('the request is exactly restart + camera + unit; lab:true and auto:true are the only extras', () => {
+  assert.deepEqual(readRequest({action: 'restart', camera_id: 3322, unit: ' helios  015 '}), {cameraId: 3322, unit: 'HELIOS 015', lab: false, auto: false});
+  assert.deepEqual(readRequest({action: 'restart', camera_id: 3313, unit: 'HELIOS 012', lab: true}), {cameraId: 3313, unit: 'HELIOS 012', lab: true, auto: false});
   for (const bad of [null, [], {action: 'reboot', camera_id: 1, unit: 'X'}, {action: 'restart', camera_id: '1', unit: 'X'}, {action: 'restart', camera_id: 0, unit: 'X'},
     {action: 'restart', camera_id: 1.5, unit: 'X'}, {action: 'restart', camera_id: 1_000_000, unit: 'X'}, {action: 'restart', camera_id: 1, unit: ' '},
     {action: 'restart', camera_id: 1, unit: 'X', lab: false}, {action: 'restart', camera_id: 1, unit: 'X', path: '/LAPI/V1.0/System/FactoryReset'}, {action: 'restart', camera_id: 1}]) {
@@ -255,4 +255,14 @@ test('the card asks for a unit\'s Sniper cameras and restarts one by its port', 
   assert.equal(sent.length, 2);
   assert.deepEqual(await listAvigilon('SNIPER 331', fake({status: 403, json: {ok: false, message: 'Restarting a camera is for COS Owner and IT accounts.'}}), 'tok'),
     {ok: false, message: 'Restarting a camera is for COS Owner and IT accounts.'});
+});
+
+// 30 Dec 2026: the SD check's automatic fix asks with {auto: true}; the function then needs the scheduler secret AND a
+// device the SD check marked restart_due (cos_sd_autofix_may_restart_v1). Nothing else may carry auto.
+test('readRequest takes auto only as true, only on a restart', async () => {
+  const { readRequest } = await import('../../supabase/functions/cos-camera-restart/rules.ts');
+  assert.deepEqual(readRequest({ action: 'restart', auto: true, camera_id: 12, unit: 'SPOTTER 292' }), { cameraId: 12, unit: 'SPOTTER 292', lab: false, auto: true });
+  assert.equal(readRequest({ action: 'restart', auto: 'yes', camera_id: 12, unit: 'SPOTTER 292' }), null);
+  assert.equal(readRequest({ action: 'restart', auto: true, lab: true, camera_id: 12, unit: 'SPOTTER 292' }), null);
+  assert.equal(readRequest({ action: 'restart', camera_id: 12, unit: 'SPOTTER 292' }).auto, false);
 });

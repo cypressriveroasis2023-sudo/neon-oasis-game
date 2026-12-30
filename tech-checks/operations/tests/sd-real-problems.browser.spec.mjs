@@ -92,10 +92,74 @@ test('the SD tab counts only card problems, by unit, says nights in a row, and p
   expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit').length)).toBe(8);
   await shot('sd-4-not-card');
   await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="access"]').click());
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdkind').textContent)).toMatch(/^COS has tried 9 nights. IT: open the camera/);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdcos b').textContent)).toBe('COS will work on it this morning.');
   // back in the count
   await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="later"]').click());
   await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdsched.on button')].find(b => b.textContent === 'Put it back in the count').click());
   await expect.poll(() => inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 4');
+  expect(state.errors).toEqual([]);
+});
+
+// 30 Dec 2026 (James: "you trigger it to fix all that stuff ... Somebody needs to physically look at this unit. And A"):
+// COS works on each problem by itself; the card says what it did, a visit is the loud one, and fixed units leave the count.
+test('COS fixes what it can by itself; what it cannot says somebody needs to physically look', async ({page}, info) => {
+  const {app, state} = await mountFleet(page, false, {cameraStatus, advancingClock: true});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const fx = (st, note, why) => ({state: st, note: note || null, why: why || null, restartedAt: null, at: new Date(T).toISOString()});
+  const fixes = {
+    'SOLARSPOTTER 009': fx('fixed', 'COS restarted the camera at 7:06 AM and it is recording again.'),
+    'SPOTTER 292': fx('physical', null, 'COS restarted the recorder at 7:04 AM, but it is still not recording (0 of 4 cameras recording).'),
+    'SPOTTER 260': fx('physical', null, 'It keeps losing recording, 19 nights in a row. A restart does not fix that: it is likely a cable, power to the camera or the card.'),
+    'HELIOS 020': fx('restarting', 'COS restarted the camera at 7:21 AM and is checking it again.'),
+    'SPOTTER 263': fx('fixed', 'COS got in this morning and it is recording (checked 7:12 AM). COS checks the whole day again tonight.'),
+  };
+  await page.route(/\/functions\/v1\/cos-sd-check(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    return route.fulfill({status: 200, headers: cors, json: {day: DAY, checkedAt: new Date(T - 2 * 3600e3).toISOString(), mailed: true,
+      counts: {red: 7, offline: 2, login: 5, amber: 21, green: 281, grey: 11, notChecked: 0, underWeek: 0},
+      cameras: cameras().map(x => ({...x, fix: fixes[x.unit] && x.verdict !== 'green' ? fixes[x.unit] : null})), followups: true, scheduled: [], schedule: null, cards: null}});
+  });
+  await page.clock.fastForward(15 * 60000 + 5000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabSd').hidden), {timeout: 15000}).toBe(true);
+  expect(await inBoard(host, root => root.getElementById('tabSd').textContent)).toBe('SD cards 3');          // 009 fixed by COS
+  await inBoard(host, root => root.getElementById('tabSd').click());
+  await expect.poll(() => inBoard(host, root => root.querySelector('#sdBody .sdhero h2')?.textContent)).toBe('3 units have a card or recording problem');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdheadsub').textContent)).toBe('2 need someone on site · 2 fixed by COS');
+  // the visits first, loud; then the one COS is still working on
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit')].map(u => u.querySelector('.sdname b').textContent + ' · ' + (u.querySelector('.sdcos b')?.textContent || ''))))
+    .toEqual(['SPOTTER 292 · Somebody needs to physically look at this unit.', 'SPOTTER 260 · Somebody needs to physically look at this unit.', 'HELIOS 020 · COS is working on it.']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdplain').textContent)).toBe('The recorder saved no video yesterday.');
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sdvisit [data-sched]').length)).toBe(2);     // Tech scheduled on visits only
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit:nth-child(3) [data-sched]'))).toBe(null);
+  // Copy for mHelp only on the visits; it copies plain text for a ticket, never an IP address
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit.sdvisit .sdcopy').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelectorAll('#sdBody .sdunit:not(.sdvisit) .sdcopy').length)).toBe(0);
+  const copied = await host.evaluate(el => { const w = el.ownerDocument.defaultView; w.__copied = null;
+    Object.defineProperty(w.navigator, 'clipboard', {configurable: true, value: {writeText: t => { w.__copied = t; return Promise.resolve(); }}});
+    return true; });
+  expect(copied).toBe(true);
+  await inBoard(host, root => root.querySelector('#sdBody .sdunit.sdvisit .sdcopy').click());
+  await expect.poll(() => host.evaluate(el => el.ownerDocument.defaultView.__copied)).toContain('SD card visit: SPOTTER 292');
+  const text = await host.evaluate(el => el.ownerDocument.defaultView.__copied);
+  expect(text).toContain('Problem: The recorder saved no video yesterday.');
+  expect(text).toContain('COS tried: COS restarted the recorder at 7:04 AM');
+  expect(text).toMatch(/\nAddress: /);
+  expect(text).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/);
+  // the details are folded, and say Recorder, not "HD"
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams').open)).toBe(false);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams .sdline b').textContent)).toBe('Recorder');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams .sdpill').textContent)).toBe('Not recording');
+  expect(await inBoard(host, root => root.querySelector('#sdBody details.sdkey').open)).toBe(false);
+  expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdunit,.sdcos,.sdstat')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
+  const shot = name => process.env.SHOT_DIR ? page.screenshot({path: process.env.SHOT_DIR + '/' + info.project.name + '-' + name + '.png'}) : null;
+  await shot('fix-1-top');
+  await inBoard(host, root => root.querySelector('#sdBody .sdunit').scrollIntoView({block: 'start'}));
+  await shot('fix-2-cards');
+  await inBoard(host, root => root.querySelector('#sdBody .sdstat[data-k="fixed"]').click());
+  expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit .sdname b')].map(b => b.textContent))).toEqual(['SOLARSPOTTER 009', 'SPOTTER 263']);
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdcos.fixed span').textContent)).toBe('COS restarted the camera at 7:06 AM and it is recording again.');
+  await inBoard(host, root => root.querySelector('#sdBody .sdlisthead').scrollIntoView({block: 'start'}));
+  await shot('fix-3-fixed');
   expect(state.errors).toEqual([]);
 });

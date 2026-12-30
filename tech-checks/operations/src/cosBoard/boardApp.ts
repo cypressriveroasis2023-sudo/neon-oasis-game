@@ -50,7 +50,7 @@ const PULSE_LAST_UP=new Map<number,number>();
 import {cameraEvidence,checkedUnit,matchingCheck,portIndex,withPortIds} from './cameraEvidence';
 import {RESET_CSS, RESET_GAP_MS, resetGap, resetId, resetKind, resetQuestion} from './boardRestart';
 import {sdLatestDay, sdLinkTarget} from '../sdCards';
-import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, shortCam} from '../sdReport';
+import {SD_GROUPS, SD_GROUP_KEY, SD_RANK, SD_WORDS, buildSdPdf, sdDayHours, sdWarnings, sdGbText, sdGroupCameras, sdGroupInfo, sdGroupOf, sdHoursText, sdIssueHeadline, sdIssues, sdNightsText, sdReportFileName, sdRows, sdUnits, sdVisitText, shortCam} from '../sdReport';
 
 /* The router box on a unit card: the open-router button, signal bars and the warnings. */
 const ROUTER_CSS = `
@@ -329,6 +329,7 @@ const SD_CSS = `
 #sdBody .sdgroup[aria-pressed="true"]{border-color:var(--cos-lux,#7fb0ff);background:linear-gradient(160deg,rgba(74,134,255,.26),rgba(74,134,255,.07));box-shadow:inset 0 0 0 1px var(--cos-lux,#7fb0ff)}
 #sdBody .sdgroup[aria-pressed="true"] b{color:var(--cos-lux-strong,#ffffff)}
 #sdBody .sdreport{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:12px 0 0}
+#sdBody .sdunit .sdcopy{display:flex;width:auto;max-width:100%;margin:12px 16px 4px}
 #sdBody .sdpdf{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:46px;padding:10px 18px;border:0;border-radius:13px;background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);font:inherit;font-size:15.5px;font-weight:850;cursor:pointer;box-shadow:0 10px 22px -14px rgba(74,134,255,.9)}
 #sdBody .sdpdf .fi{--tone:#050a14;width:24px;height:24px;border-radius:8px;background:rgba(27,20,8,.14);box-shadow:none;color:#050a14}
 #sdBody .sdreport small{flex:1 1 240px;font-size:12px;line-height:1.4;color:#8e9aad}
@@ -5822,6 +5823,8 @@ async function sdReportFile(g){
   if(!shared) toast("Saved to your Downloads folder: "+name);
   drawSd();
 }
+/* 30 Dec 2026: plain words on the SD tab's pills (the report file keeps SD_WORDS). */
+const SD_PLAIN={red:"Not recording",novideo:"No picture",login:"Can't read",offline:"Offline",amber:"Missing hours",green:"Recording",grey:"In the shop"};
 function drawSd(){
   const box=$("sdBody"); if(!box) return;
   const r=sdVisible();
@@ -5835,14 +5838,21 @@ function drawSd(){
   /* 29 Dec 2026 (James: "It's showing issues all the time"; chose A): units, not cameras, and only card or recording
      problems are counted. Power / offline units are the Board's, COS-could-not-read is unknown, Tech scheduled waits. */
   const today=sdToday(), iss=sdIssues(mine, r, today);
-  if(!["card","access","power","later","all"].includes(SD.f)) SD.f = iss.card.length ? "card" : "all";
-  const KIND={card:["Card or recording problems","No recording, missing hours with power on, or a card warning.",iss.card,"sd-red"],
-    access:["COS could not read","Unknown, not failed. COS tries again tonight.",iss.access,"sd-login"],
+  if(!["card","access","power","fixed","later","all"].includes(SD.f)) SD.f = iss.card.length ? "card" : "all";
+  /* 30 Dec 2026 (James: "you trigger it to fix all that stuff ... if it can't ... Somebody needs to physically look at this
+     unit"): COS works on each problem by itself from 6 AM; the card says what it did, and only what it could not fix needs a person. */
+  const visits=[...iss.card,...iss.access].filter(u=>u.cos && u.cos.state==="physical").length;
+  const KIND={card:["Card or recording problems",visits ? visits+" need someone on site. COS works on the rest by itself." : "COS works on each one by itself first.",iss.card,"sd-red"],
+    access:["COS could not read","Unknown, not failed. COS tries again.",iss.access,"sd-login"],
     power:["Not a card problem","Lost power or offline. Follow it on the Board.",iss.power,"sd-offline"],
+    fixed:["Fixed by COS","Recording again. COS checks them again tonight.",iss.fixed,"sd-green"],
     later:["Tech scheduled","Left out of the count until the date shown.",iss.later,"sd-amber"]};
-  const issueList = SD.f==="all" ? null : KIND[SD.f][2].filter(u=>!want || squash(u.unit).includes(want) || (u.customer && squash(u.customer).includes(want)) || u.rows.some(match));
+  const findU=u=>!want || squash(u.unit).includes(want) || (u.customer && squash(u.customer).includes(want)) || u.rows.some(match);
+  const issueList = SD.f==="all" ? null : KIND[SD.f][2].filter(findU);
+  const allIssues = [...iss.card,...iss.access,...iss.power,...iss.fixed,...iss.later].filter(findU);
+  const issueNames = new Set([...iss.card,...iss.access,...iss.power,...iss.fixed,...iss.later].map(u=>u.unit));
   const shown=mine.filter(match);
-  const list=sdUnits(shown);
+  const list=sdUnits(shown).filter(u=>!issueNames.has(u.unit));
   const gb = sdGbText;
   const fact = (icon, tone, text) => { const i=boldIcon(icon); i.style.setProperty("--tone",tone); return h("span",null,i,text); };
   const camRow=(u,x,told)=>{
@@ -5862,7 +5872,7 @@ function drawSd(){
     if(x.videoOk===true && x.videoAt) facts.push(fact("wall","#3fd27f","Live picture "+when(Math.round(Date.parse(x.videoAt)/1000))));
     return h("div",{class:"sdcam"},
       h("div",{class:"sdring sd-"+x.verdict,style:"--p:"+pct,title:x.recordedS==null ? "Recording duration unknown" : sdHours(x.recordedS)+" of "+hours+" h listed"},h("b",null,x.recordedS==null ? "—" : sdHours(x.recordedS),h("small",{text:x.recordedS==null ? "UNKNOWN" : "OF "+hours+" H"}))),
-      h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:shortCam(u.unit,x.camera),title:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_WORDS[x.verdict]})),why ? h("span",{text:why}) : null,
+      h("div",{class:"sdtxt"},h("div",{class:"sdline"},h("b",{text:x.recorder ? "Recorder" : shortCam(u.unit,x.camera),title:x.camera}),h("span",{class:"sdpill sd-"+x.verdict,text:SD_PLAIN[x.verdict]||SD_WORDS[x.verdict]})),why ? h("span",{text:why}) : null,
         /* James, 17 Dec 2026: "COS should figure out on its own and report the solutions back" (cos_sd_why_v1) */
         x.found ? h("p",{class:"sdfound sdc-"+(x.cause||"camera")},h("b",{text:"COS found: "}),x.found) : null,
         todo ? h("p",{class:"sdtodo"},h("b",{text:"What to do: "}),todo) : null,
@@ -5915,7 +5925,7 @@ function drawSd(){
   const pick=key=>{ SD.f = SD.f===key ? "all" : key; drawSd(); listTop(); };
   const job=key=>{ const [label,sub,units,tone]=KIND[key];
     return h("button",{class:"sdstat sdjob "+tone+(key==="card" ? (units.length ? "" : " sdzero") : " sdsoft"),type:"button","data-k":key,"aria-pressed":String(SD.f===key),onclick:()=>pick(key)},
-      h("b",{text:String(units.length)}),h("span",{text:label}),h("small",{text:key==="card" && iss.known && units.length ? iss.fresh+" new last night. "+sub : sub}),h("i",{class:"sdgo",text:SD.f===key ? "Showing" : "Show"})); };
+      h("b",{text:String(units.length)}),h("span",{text:label}),h("small",{text:key==="card" && iss.known && iss.fresh ? iss.fresh+" new last night. "+sub : sub}),h("i",{class:"sdgo",text:SD.f===key ? "Showing" : "Show"})); };
   const showing = SD.f==="all" ? "Every unit" : KIND[SD.f][0];
   const groupBtn=g=>{
     const t = g.key===SD.g ? iss : sdIssues(sdGroupCameras(every, g.key), r, today), n=t.card.length;
@@ -5959,26 +5969,59 @@ function drawSd(){
   };
   const kindNote=u=>{
     if(u.kind==="power") return h("p",{class:"sdtodo sdkind"},h("b",{text:"Not a card problem: "}),"the unit lost power or is offline, so nothing could record. Follow it on the Board.");
-    if(u.kind==="access") return h("p",{class:"sdtodo sdkind"},(u.nights||0)>=3
-      ? [h("b",{text:"COS has tried "+u.nights+" nights. "}),"IT: open the camera's web page, Storage: check the SD card is in and the COS account may read it."]
-      : [h("b",{text:"Unknown, not failed. "}),"COS tries again tonight."]);
     return null;
   };
-  const issueCard=u=>{
-    const where=[u.customer].filter(Boolean).join(" · ");
-    const told=new Set();
-    const nights = iss.known && u.nights!=null ? h("span",{class:"sdnights"+(u.nights===1 ? " new" : ""),text:sdNightsText(u.nights)}) : null;
-    return h("div",{class:"sdunit sd-"+(u.kind==="card" ? "red" : u.kind==="access" ? "login" : u.kind==="power" ? "grey" : "amber")},
-      h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:where})),
-        h("div",{class:"sdhright"},nights,h("button",{class:"sdopen",type:"button",onclick:ev=>{ ev.preventDefault(); openByName(u.unit,true); }},"Open unit"))),
-      kindNote(u), u.kind==="card" ? schedBox(u) : null,
-      ...(u.kind==="power" ? u.rows.slice(0,1) : u.rows).map(x=>camRow({unit:u.unit},x,told)),
-      u.kind==="power" && u.rows.length>1 ? h("p",{class:"sdmeta sdmore",text:"+ "+(u.rows.length-1)+" more camera"+(u.rows.length===2?"":"s")+" on this unit, the same."}) : null);
+  /* One plain sentence for the unit; the camera-by-camera detail is folded under it. */
+  const plainOf=u=>{
+    const x=u.rows[0]; if(!x) return "";
+    const n=u.rows.length, many=n>1 ? " ("+n+" cameras)" : "";
+    if(x.verdict==="red") return (x.recorder ? "The recorder saved no video yesterday." : (n>1 ? n+" cameras" : "The camera")+" saved no video yesterday"+(x.totalMb ? ", with the card in." : "."));
+    if(x.verdict==="novideo") return "It lists recordings, but no picture comes out"+many+".";
+    if(x.verdict==="login" || (u.kind==="access")) return "COS could not read it last night"+many+".";
+    if(x.verdict==="offline") return "Offline: no power or no connection.";
+    if(x.recordedS!=null) return (x.recorder ? "The recorder" : n>1 ? n+" cameras" : "The camera")+" recorded only "+sdHours(x.recordedS)+" of "+hours+" hours yesterday.";
+    return x.reason;
   };
-  const laterCard=u=>h("div",{class:"sdunit sd-amber"},h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:u.customer||""})),
-      h("div",{class:"sdhright"},iss.known && u.nights!=null ? h("span",{class:"sdnights",text:sdNightsText(u.nights)}) : null,h("button",{class:"sdopen",type:"button",onclick:()=>openByName(u.unit,true)},"Open unit"))),
-    schedBox(u), h("p",{class:"sdmeta sdmore",text:u.rows.map(x=>shortCam(u.unit,x.camera)+": "+x.reason).join(" · ")}));
-  const sections=["card","access","power","later"].filter(key=>key==="card" || KIND[key][2].length);
+  const cosBox=u=>{
+    if(u.kind!=="card" && u.kind!=="access") return null;
+    const c=u.cos;
+    if(c && c.state==="physical") return h("div",{class:"sdcos physical",role:"status"},h("b",{text:"Somebody needs to physically look at this unit."}),c.text ? h("span",{text:c.text}) : null);
+    if(c && c.state==="working") return h("div",{class:"sdcos working",role:"status"},h("b",{text:"COS is working on it."}),h("span",{text:c.text}));
+    if(sdIsHistorical() || !iss.known) return null;
+    return h("div",{class:"sdcos wait"},h("b",{text:"COS will work on it this morning."}),h("span",{text:"At 5:00 AM it checks again, and restarts it at 7:00 if it is still not recording."}));
+  };
+  const details=(u,rows)=>{ const told=new Set();
+    return h("details",{class:"sdmorecams",open:SD.open.has("d:"+u.unit),ontoggle:ev=>{ ev.currentTarget.open ? SD.open.add("d:"+u.unit) : SD.open.delete("d:"+u.unit); }},
+      h("summary",null,"Details"+(rows.length>1 ? " · "+rows.length+" cameras" : "")),...rows.map(x=>camRow({unit:u.unit},x,told))); };
+  const head2=(u,nightsOn=true)=>h("div",{class:"sdhead"},h("div",{class:"sdname"},h("b",{text:u.unit}),h("small",{text:u.customer||""})),
+    h("div",{class:"sdhright"},nightsOn && iss.known && u.nights!=null ? h("span",{class:"sdnights"+(u.nights===1 ? " new" : ""),text:sdNightsText(u.nights)}) : null,
+      h("button",{class:"sdopen",type:"button",onclick:ev=>{ ev.preventDefault(); openByName(u.unit,true); }},"Open unit")));
+  /* Copy for mHelp: the unit, its site and address from the board's own record, the problem and what COS tried. */
+  const placeOf=unit=>{ const want=squash(unit); if(!want || !S.vmap) return {};
+    const hits=Object.values(S.vmap).filter(v=>[v.k, v.name, v.mh && v.mh.rec && v.mh.rec.label, v.rec && v.rec.label].some(x=>x && squash(x)===want));
+    if(hits.length!==1) return {};
+    const v=hits[0], rec=recOf(v);
+    return {site:(v.site || (rec && rec.site) || null), address:((v.u && v.u.ta) || (rec && rec.addr) || (v.u && v.u.ad) || null)}; };
+  const visitCopy=u=>h("button",{class:"sdpdf sdcopy",type:"button",onclick:()=>{ const text=sdVisitText(u,placeOf(u.unit),plainOf(u));
+    try{ navigator.clipboard.writeText(text).then(()=>toast("Copied. Paste it into the mHelp ticket.",5000),()=>toast("Couldn't copy in this view.")); }catch(_){ toast("Couldn't copy in this view."); } }},"Copy for mHelp");
+  const issueCard=u=>{
+    const c=u.cos, physical=c && c.state==="physical";
+    const tone = u.kind==="card" ? (physical ? "red" : "amber") : u.kind==="access" ? "login" : "grey";
+    return h("div",{class:"sdunit sdissue sd-"+tone+(physical ? " sdvisit" : "")},
+      head2(u),
+      h("p",{class:"sdplain",text:plainOf(u)}),
+      cosBox(u), kindNote(u),
+      physical ? visitCopy(u) : null,
+      u.kind==="card" && (!c || physical) ? schedBox(u) : null,
+      details(u, u.kind==="power" ? u.rows.slice(0,1) : u.rows));
+  };
+  const fixedCard=u=>h("div",{class:"sdunit sdissue sd-green"},head2(u,false),
+    h("div",{class:"sdcos fixed",role:"status"},h("b",{text:"Fixed by COS."}),h("span",{text:u.cos ? u.cos.text : "Recording again."})),
+    details(u,u.rows));
+  const laterCard=u=>h("div",{class:"sdunit sdissue sd-amber"},head2(u),
+    h("p",{class:"sdplain",text:plainOf(u)}), schedBox(u), details(u,u.rows));
+  const cardFor=u=>(u.kind==="fixed" ? fixedCard : u.scheduled && u.kind==="card" ? laterCard : issueCard)(u);
+  const sections=["card","access","power","fixed","later"].filter(key=>key==="card" || KIND[key][2].length);
   box.replaceChildren(
     h("div",{class:"sdtop sdhero"},h("div",{class:"sdeyebrow"},boldIcon("sd"),"SD cards · "+day),
       sdDateControls(),
@@ -5994,14 +6037,14 @@ function drawSd(){
       h("p",{class:"sdmeta",text:["COS reads storage and recording lists. A live picture does not verify recorded playback.", Number.isFinite(Date.parse(r.checkedAt)) ? "Last read "+when(Math.round(Date.parse(r.checkedAt)/1000))+"." : "",
         SD.g==="all" && c.underWeek ? c.underWeek+" with estimated retention under a week." : "",
         r.mailed ? "A report for this day was emailed." : ""].filter(Boolean).join(" ")})),
-    h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+(issueList ? issueList.length : list.length)+" "+(SD.g==="helios"?"Helios ":"")+"unit"+((issueList ? issueList.length : list.length)===1?"":"s")),
+    h("div",{class:"sdlisthead"},h("h3",null,"Showing: ",h("b",{text:showing})," · "+(issueList ? issueList.length : list.length+allIssues.length)+" "+(SD.g==="helios"?"Helios ":"")+"unit"+((issueList ? issueList.length : list.length+allIssues.length)===1?"":"s")),
       SD.f!=="all" ? h("button",{class:"sdall",type:"button",onclick:()=>{ SD.f="all"; drawSd(); }},"Show every unit") : null),
     /* James, 17 Dec 2026: "what does 15 of 24 hrs mean?" One line says what the ring is. */
-    h("p",{class:"sdkey"},h("b",{text:"The ring shows "}),"listed recording time (hours:minutes) out of "+hours+" hours Central. A recorder shows its shortest channel. Passing allows less than 10 minutes missing in total."),
+    h("details",{class:"sdkey"},h("summary",{"aria-label":"What the ring shows"},"ⓘ What the ring shows"),h("p",{text:"Listed recording time (hours:minutes) out of "+hours+" hours Central. A recorder shows its shortest channel. Passing allows less than 10 minutes missing in total."})),
     h("div",{class:"controls sdbar-ctl"},h("input",{class:"search",type:"search",placeholder:"Find a unit, camera or customer",value:SD.q,"aria-label":"Find a unit, camera or customer",oninput:ev=>{ SD.q=ev.target.value; drawSd(); const i=$("sdBody").querySelector("input.search"); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }})),
-    issueList ? (issueList.length ? h("div",{class:"sdlist"},issueList.map(SD.f==="later" ? laterCard : issueCard))
+    issueList ? (issueList.length ? h("div",{class:"sdlist"},issueList.map(SD.f==="later" ? laterCard : SD.f==="fixed" ? fixedCard : issueCard))
         : h("div",{class:"empty",text:SD.f==="card" ? "No card or recording problems for these units." : "Nothing here."}))
-      : list.length ? h("div",{class:"sdlist"},list.map(card)) : h("div",{class:"empty",text:"No matching results. Check the filters or choose Show every unit."}),
+      : (allIssues.length || list.length) ? h("div",{class:"sdlist"},...allIssues.map(cardFor),...list.map(card)) : h("div",{class:"empty",text:"No matching results. Check the filters or choose Show every unit."}),
     ...[sdIsHistorical()?null:cardsBox(r.cards)].filter(Boolean));
 }
 /* Saved Watchful comparisons. The tab groups equal hours, the unit card keeps each individual day. */

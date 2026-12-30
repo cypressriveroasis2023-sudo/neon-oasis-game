@@ -15,7 +15,12 @@ export type SdCamera = {id: number; unit: string; camera: string; placement: str
   /* nights in a row this camera has not passed, from cos_sd_followups_v1 (29 Dec 2026); null when not known */
   nights: number | null;
   /* the card page would not answer, so the night was judged on the recording list alone (29 Dec 2026) */
-  storageUnread: boolean};
+  storageUnread: boolean;
+  /* what COS did about it this morning (cos_sd_autofix_read_v1, 30 Dec 2026); null when COS has not worked on it */
+  fix: SdFix | null};
+/* 'fixed' = COS checked or restarted it and it records again; 'physical' = somebody needs to physically look at the unit;
+   anything else = COS is still working on it. */
+export type SdFix = {state: string; note: string | null; why: string | null; restartedAt: string | null; at: string | null};
 /* A unit marked "Tech scheduled" until a Central date (29 Dec 2026): left out of the SD count until then. */
 export type SdScheduled = {unit: string; until: string; note: string | null; by: string | null; at: string | null};
 /* Watchful vs camera schedule (James, 11 Dec 2026, option A): a gap is Watchful armed while the camera is not detecting. */
@@ -50,7 +55,9 @@ export function parseSdReport(v: any): SdReport | null {
         daysHeld: (() => { const d = n(x.daysHeld); return d != null && d > 0 && d < 400 ? Math.round(d * 10) / 10 : null; })(),
         cause: s(x.cause, 20), found: s(x.found, 400),
         nights: (() => { const d = n(x.nights); return d != null && Number.isInteger(d) && d >= 1 && d <= 61 ? d : null; })(),
-        storageUnread: x.storageUnread === true}] : []),
+        storageUnread: x.storageUnread === true,
+        fix: x.fix && typeof x.fix === 'object' && typeof (x.fix as any).state === 'string' ? {state: String((x.fix as any).state).slice(0, 20),
+          note: s((x.fix as any).note, 400), why: s((x.fix as any).why, 400), restartedAt: s((x.fix as any).restartedAt), at: s((x.fix as any).at)} : null}] : []),
     schedule: parseSched(v.schedule),
     cards: parseCards(v.cards),
     followups: v.followups === true,

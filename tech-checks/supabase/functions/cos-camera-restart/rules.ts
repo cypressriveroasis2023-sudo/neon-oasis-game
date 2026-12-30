@@ -34,15 +34,16 @@ export const cameraPort = (localIp: unknown): number | null => {
   return m ? Number(m[1]) * 100 : null;
 };
 
-export type Ask = { cameraId: number; unit: string; lab: boolean };
+export type Ask = { cameraId: number; unit: string; lab: boolean; auto?: boolean };
 /** `{action:'restart', camera_id, unit}`; `lab: true` is the shop-lab test path (scheduler secret, never a person's sign-in). */
 export function readRequest(body: unknown): Ask | null {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>, keys = Object.keys(b).sort().join(',');
-  if (b.action !== 'restart' || (keys !== 'action,camera_id,unit' && !(keys === 'action,camera_id,lab,unit' && b.lab === true))) return null;
+  if (b.action !== 'restart' || (keys !== 'action,camera_id,unit' && !(keys === 'action,camera_id,lab,unit' && b.lab === true)
+    && !(keys === 'action,auto,camera_id,unit' && b.auto === true))) return null;
   const id = b.camera_id, unit = unitKey(b.unit);
   if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || id >= 1_000_000 || !unit) return null;
-  return { cameraId: id, unit, lab: b.lab === true };
+  return { cameraId: id, unit, lab: b.lab === true, auto: b.auto === true };
 }
 
 export type Device = {

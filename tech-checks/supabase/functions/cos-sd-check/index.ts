@@ -24,7 +24,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 import { get, guarded, login, INFO, PLAN, REC_CHANNELS, recSearch, SEARCH } from './camera.ts';
 import { readSchedules, signIn } from './watchful.ts';
 import { assertIdentity } from './evidence.ts';
-import { inspect, recordingDay, safeFailure } from './collector.ts';
+import { inspect, recordingDay, safeFailure, segments } from './collector.ts';
+import { channels } from './evidence.ts';
+import { afterRestart, decide, dueNow, FIRST_HOUR, LAST_HOUR, listed, seedRows, type FixRow, type Look } from './autofix.ts';
 import { reportFor, type Target } from './report.ts';
 import { centralDay, dayWindow, mailFor, rawEmail } from './rules.ts';
 import type { SdMail } from './rules.ts';
@@ -69,10 +71,35 @@ async function withFollowups(db: any, data: any) {
     const { data: f, error } = await db.rpc('cos_sd_followups_v1', { p_day: data.day });
     if (error || !f || typeof f !== 'object') return { ...data, followups: false };
     const nights = f.nights && typeof f.nights === 'object' ? f.nights : {};
+    // v31 (30 Dec 2026): what COS did about each camera this morning. Best effort: no fixes read = no fix marks.
+    let fixes: Record<string, unknown> = {};
+    try { const r = await db.rpc('cos_sd_autofix_read_v1', { p_day: data.day }); if (!r.error && r.data && typeof r.data === 'object') fixes = r.data; } catch { /* none */ }
     return { ...data, followups: true,
-      cameras: (data.cameras ?? []).map((x: any) => ({ ...x, nights: Number.isInteger(nights[String(x.id)]) ? nights[String(x.id)] : null })),
+      cameras: (data.cameras ?? []).map((x: any) => ({ ...x, nights: Number.isInteger(nights[String(x.id)]) ? nights[String(x.id)] : null,
+        fix: fixes[String(x.id)] && typeof fixes[String(x.id)] === 'object' ? fixes[String(x.id)] : null })),
       scheduled: Array.isArray(f.scheduled) ? f.scheduled : [] };
   } catch { return { ...data, followups: false }; }
+}
+
+const centralHour = (ms: number) => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)));
+
+/** v31: is it recording? Every camera on the device (every recorder channel) must list video between b and e (epoch s).
+ *  The same sign-in and serial checks as the nightly read; read only. */
+async function lookNow(t: Target, user: string, passes: string[], recPass: string, b: number, e: number): Promise<Look> {
+  const rec = t.kind === 'recorder';
+  try {
+    if (!allowed(t)) return { reached: false, error: 'Invalid connection' };
+    const s = rec ? await login(guarded(t.host), t.host, t.port, user, recPass) : await camReady(t, user, passes, b);
+    if (rec) assertIdentity(await get(s, INFO), t.serial);
+    const read = (path: string, q?: string) => get(s, path, q);
+    const chans = rec ? channels(await read(REC_CHANNELS)) : [0];
+    let live = 0;
+    for (const n of chans) if (listed(await segments(read, rec ? recSearch(n) : SEARCH, rec, b, e), b, e)) live++;
+    return { reached: true, recording: chans.length > 0 && live === chans.length, live, total: chans.length };
+  } catch (err) {
+    const error = safeFailure(err);
+    return { reached: false, refused: /login refused/i.test(error), error };
+  }
 }
 
 // v16. Never contact a held, invalid or private endpoint.
@@ -235,6 +262,69 @@ Deno.serve(async request => {
       const plans = rows.filter(r => r.plan).map(r => ({ camera_device_id: r.camera_device_id, unit_key: r.unit_key, camera: r.camera, plan: r.plan }));
       const { data: planned } = plans.length ? await db.rpc('cos_sched_plan_save_v1', { p_rows: plans }) : { data: 0 };
       return reply({ ok: true, day, checked: rows.length, reached: rows.filter(r => r.reached).length, recorders: rows.filter(r => r.audit.channels).length, remaining:pending.length, plans: planned ?? 0, ms: Date.now() - started });
+    }
+    if (action === 'autofix') {
+      // v31 (30 Dec 2026, James: "you trigger it to fix all that stuff"): COS works on last night's card and recording
+      // problems by itself, 5:00 to 10:59 AM Central. One look at 5:00 (restarts nothing), restart once through
+      // cos-camera-restart (from 7:00), read again; then fixed, or "Somebody needs to physically look at this unit" with why.
+      const hour = centralHour(Date.now());
+      if (body.force !== true && (hour < FIRST_HOUR || hour > LAST_HOUR)) return reply({ ok: true, idle: true, hour });
+      let rep: any;
+      try { rep = await report(db, day).then(r => withFollowups(db, r)); } catch { return reply({ ok: false, error: 'report_failed' }, 502); }
+      if (!rep.followups) return reply({ ok: false, error: 'followups_unavailable' }, 503);
+      const seeds = seedRows(rep.cameras ?? [], rep.scheduled);
+      const seeded = seeds.length ? await db.rpc('cos_sd_autofix_seed_v1', { p_day: day, p_rows: seeds }) : { data: 0, error: null };
+      if (seeded.error) return reply({ ok: false, error: 'seed_failed' }, 502);
+      const open = await db.rpc('cos_sd_autofix_open_v1', { p_day: day, p_limit: 30 });
+      if (open.error || !Array.isArray(open.data)) return reply({ ok: false, error: 'open_failed' }, 502);
+      const due = (open.data as FixRow[]).filter(f => dueNow(f, hour));
+      if (!due.length) return reply({ ok: true, day, seeded: seeded.data ?? 0, worked: 0, waiting: open.data.length });
+      let all: Target[];
+      try { all = await roster(db, day); } catch { return reply({ ok: false, error: 'targets_failed' }, 502); }
+      const byId = new Map(all.map(t => [t.camera_device_id, t]));
+      const { data: cred } = await db.rpc('get_camera_playback_secrets');
+      const c0 = Array.isArray(cred) ? cred[0] : cred;
+      if (!c0?.username) return reply({ ok: false, error: 'no stored camera login' }, 503);
+      const passes = [c0.password, ...(c0.alt_passwords ?? [])].filter((x: string, k: number, a: string[]) => !!x && a.indexOf(x) === k);
+      const { data: hintRows } = await db.from('camera_login_hints').select('camera_device_id, password_index');
+      const hints = new Map(((hintRows ?? []) as any[]).map(h => [Number(h.camera_device_id), Number(h.password_index)]));
+      const recPass = (id: number) => { const k = hints.get(id) ?? 0; return k === 0 ? c0.password : ((c0.alt_passwords ?? [])[k - 1] ?? c0.password); };
+      const started = Date.now(), done: Record<string, number> = {}, busy = new Set<string>();
+      const pending = [...due];
+      const set = async (f: FixRow, st: { state: string; note?: string; why?: string }, restarted = false, answer: string | null = null) => {
+        await db.rpc('cos_sd_autofix_set_v1', { p_id: f.id, p_state: st.state, p_note: st.note ?? null, p_why: st.why ?? null, p_restarted: restarted, p_answer: answer });
+        done[st.state] = (done[st.state] ?? 0) + 1;
+      };
+      const work = async (f: FixRow) => {
+        const t = byId.get(f.camera_device_id);
+        if (!t || t.placement !== 'FIELD') return set(f, { state: 'skipped', note: 'No longer in the field.' });
+        const now = Date.now(), nowS = Math.floor(now / 1000);
+        const since = f.state === 'restarting' && f.restarted_at ? Math.floor(Date.parse(f.restarted_at) / 1000) + 60 : nowS - 1800;
+        const look = await lookNow(t, c0.username, passes, recPass(t.camera_device_id), since, nowS);
+        const step = decide(f, look, now, centralHour(now));
+        if (!step.restart) return set(f, step);
+        await set(f, { state: 'restart_due' });
+        let status = 0, answer: any = null;
+        try {
+          const r = await fetch(URL_ + '/functions/v1/cos-camera-restart?forceFunctionRegion=us-east-1', { method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-camera-cron-secret': secret as string, Authorization: 'Bearer ' + SERVICE },
+            body: JSON.stringify({ action: 'restart', auto: true, camera_id: f.camera_device_id, unit: t.unit_key }), signal: AbortSignal.timeout(60000) });
+          status = r.status; answer = await r.json().catch(() => null);
+        } catch { status = 0; answer = null; }
+        const next = afterRestart(f, status, answer);
+        return set(f, next, next.state === 'restarting', String(answer?.state ?? answer?.code ?? status));
+      };
+      const worker = async () => {
+        while (Date.now() - started < BUDGET_MS) {
+          const i = pending.findIndex(f => !busy.has(byId.get(f.camera_device_id)?.host ?? 'none:' + f.id));
+          if (i < 0) return;
+          const [f] = pending.splice(i, 1), host = byId.get(f.camera_device_id)?.host ?? 'none:' + f.id;
+          busy.add(host);
+          try { await work(f); } catch { done.error = (done.error ?? 0) + 1; } finally { busy.delete(host); }
+        }
+      };
+      await Promise.all(Array.from({ length: 3 }, worker));
+      return reply({ ok: true, day, seeded: seeded.data ?? 0, worked: Object.values(done).reduce((a, b) => a + b, 0), states: done, left: pending.length, ms: Date.now() - started });
     }
     if (action === 'gaps') {
       const { data: targets, error } = await db.rpc('cos_sd_gap_targets_v1', { p_day: day, p_limit: BATCH });

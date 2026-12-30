@@ -2,7 +2,7 @@
 // report, "recorded, but no video comes out" from the Video Wall's last picture, and the PDF made on the phone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, shortCam} from '../src/sdReport.ts';
+import {buildSdPdf, sdWarnings, sdDayHours, sdHoursText, inSdGroup, isHelios, sdGroupCameras, sdGroupOf, sdHeadline, sdReportFileName, sdRows, sdTally, sdUnits, sdVisitText, shortCam} from '../src/sdReport.ts';
 
 const NOW = Date.parse('2026-12-17T14:00:00Z');
 const cam = (id, unit, camera, verdict, extra = {}) => ({id, unit, camera, placement: 'FIELD', customer: 'Fixture site', verdict, reason: verdict === 'green' ? '24 h recorded · 238 GB card' : 'Fixture reason',
@@ -177,4 +177,47 @@ test('units, not cameras: power and offline are left out, nights and Tech schedu
   const past = sdIssues(sdRows(cameras, null, Date.now()), report, '2027-01-03');           // the date has gone by: it is back
   assert.ok(past.card.some(u => u.unit === 'SPOTTER 292'));
   assert.equal(sdIssueHeadline(sdIssues([], null, '2026-12-29')).rest, 'No card or recording problems');
+});
+
+/* 30 Dec 2026 (James: "you trigger it to fix all that stuff ... Somebody needs to physically look at this unit"). */
+test('COS fixed it: the same rule on the tab and in the email; a visit comes first', async () => {
+  const server = await import('../../supabase/functions/cos-sd-check/rules.ts');
+  const {sdKind, sdIssues, sdIssueHeadline, sdRows} = await import('../src/sdReport.ts');
+  for (const fix of [null, {state: 'fixed'}, {state: 'physical'}, {state: 'restarting'}])
+    for (const verdict of ['red', 'login', 'offline', 'amber', 'green'])
+      for (const cause of [null, 'power', 'camera']) { const c = {verdict, cause, recordedS: verdict === 'amber' ? 40000 : null, fix}; assert.equal(sdKind(c), server.sdKind(c), JSON.stringify(c)); }
+  const row = (unit, fix, extra = {}) => ({id: Math.random(), unit, camera: unit + ' / Cam 1', placement: 'FIELD', customer: 'Site', verdict: 'red', reason: 'r', todo: null, recordedS: 0,
+    motion: null, weekOld: null, totalMb: null, freeMb: null, recorder: false, at: null, daysHeld: null, cause: null, found: null, nights: 2, storageUnread: false, fix, ...extra});
+  const fx = (state, note, why) => ({state, note: note || null, why: why || null, restartedAt: null, at: null});
+  const i = sdIssues(sdRows([
+    row('SPOTTER 260', fx('restarting', 'COS restarted it and is checking it again.'), {nights: 1}),
+    row('SPOTTER 292', fx('physical', null, 'COS restarted the recorder at 7:04 AM, but it is still not recording.'), {nights: 3}),
+    row('SOLARSPOTTER 009', fx('fixed', 'COS restarted the camera at 7:06 AM and it is recording again.')),
+    row('GOOD', null, {verdict: 'green', recordedS: 86400})], null, Date.now()), {followups: true}, '2026-12-30');
+  assert.deepEqual(i.card.map(u => u.unit), ['SPOTTER 292', 'SPOTTER 260']);
+  assert.deepEqual(i.card.map(u => u.cos.state), ['physical', 'working']);
+  assert.deepEqual(i.fixed.map(u => u.unit), ['SOLARSPOTTER 009']);
+  assert.equal(i.physical, 1);
+  assert.equal(sdIssueHeadline(i).sub, '1 need someone on site · 1 fixed by COS · 1 new last night');
+});
+
+test('Copy for mHelp: site, address, problem, what COS tried and what to bring; never an IP', () => {
+  const u = {unit: 'SPOTTER 292', customer: 'Blazer Building', kind: 'card', nights: 2, scheduled: null,
+    cos: {state: 'physical', text: 'COS restarted the recorder at 7:04 AM, but it is still not recording (0 of 4 cameras recording).', at: null},
+    rows: [{recorder: true, camera: 'SPOTTER 292 NVR', verdict: 'red'}]};
+  const t = sdVisitText(u, {site: 'Blazer Building Southwest Hartwood at Windstone', address: '19777 Clay Rd, Katy TX 77449'}, 'The recorder saved no video yesterday.');
+  assert.equal(t.split('\n')[0], 'SD card visit: SPOTTER 292');
+  assert.match(t, /\nSite: Blazer Building Southwest Hartwood at Windstone\n/);
+  assert.match(t, /\nAddress: 19777 Clay Rd, Katy TX 77449\n/);
+  assert.match(t, /\nProblem: The recorder saved no video yesterday\. \(2 nights in a row\)\n/);
+  assert.match(t, /\nCOS tried: COS restarted the recorder at 7:04 AM/);
+  assert.match(t, /\nDevice: recorder\n/);
+  assert.match(t, /\nBring: Check the recorder's power and hard drive/);
+  const cam = {...u, unit: 'SPOTTER 260', customer: null, nights: 1, rows: [{recorder: false, camera: 'SPOTTER 260 Cam 2', verdict: 'amber'}]};
+  const t2 = sdVisitText(cam, {}, 'The camera recorded only 9 of 24 hours yesterday.');
+  assert.match(t2, /\nAddress: not on record in COS\n/);
+  assert.match(t2, /\(new last night\)/);
+  assert.match(t2, /\nCameras: Cam 2\n/);
+  assert.match(t2, /\nBring: A spare SD card/);
+  assert.doesNotMatch(t + t2, /\b\d{1,3}(\.\d{1,3}){3}\b/);
 });

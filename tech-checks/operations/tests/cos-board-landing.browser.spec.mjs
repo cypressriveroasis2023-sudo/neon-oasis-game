@@ -2057,7 +2057,7 @@ test('the SD cards tab splits into Helios and all but Helios, gives each report 
   expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody .sdunit .sdname b')].map(x => x.textContent))).toEqual(['HELIOS 020', 'HELIOS 001', 'HELIOS 003', 'HELIOS 013']);
   expect(await inBoard(host, root => [...root.querySelectorAll('#sdBody details.sdfold .sdsum b')].map(x => x.textContent))).toEqual(['1 of 1 passed', 'In the shop · excluded']);
   expect(await inBoard(host, root => root.querySelector('#sdBody details.sdfold').open)).toBe(false);
-  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit.sd-novideo .sdline b').textContent)).toBe('Cam 001');
+  expect(await inBoard(host, root => root.querySelector('#sdBody .sdunit .sdmorecams .sdline b').textContent)).toBe('Cam 001');   // a problem unit's cameras sit under Details
   // nothing in the tab runs off the side at this width
   expect(await inBoard(host, root => { const b = root.getElementById('sdBody'); return [...b.querySelectorAll('.sdgroup,.sdpdf,.sdstat,.sdunit')].every(e => e.getBoundingClientRect().right <= b.getBoundingClientRect().right + 1); })).toBe(true);
   // the report file: made in the browser, named for the group and the day
