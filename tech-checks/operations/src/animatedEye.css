@@ -54,3 +54,28 @@
 @media(max-width:700px) {
   #root .company-utility-bar:has(.cos-company-logo) { border-bottom:0; }
 }
+
+/* Isolate the desktop navigation's paint and reserve its scrollbar space so
+   live Fleet updates cannot shift the width of the sidebar. Keep independent
+   scrolling, focus and the native mobile drawer unchanged. */
+@media (min-width:701px) {
+  #root .company-shell > .operations-sidebar:not(.operations-sidebar-open) {
+    contain: paint;
+    isolation: isolate;
+    scrollbar-gutter: stable;
+    align-self: start;
+  }
+  /* The native IT Vision door uses a viewBox-only SVG. Give it a real
+     navigation-sized box rather than the browser's oversized default. */
+  #root .operations-sidebar:not(.operations-sidebar-open) .company-sidebar-actions > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #root .operations-sidebar:not(.operations-sidebar-open) .company-sidebar-actions > button > svg {
+    display: block;
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+}
