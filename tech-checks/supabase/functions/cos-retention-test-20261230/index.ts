@@ -6,6 +6,7 @@
 //   2 advanced); everything else on the page is sent back as read. Answers the page before (the caller saves it in
 //   app_private.rec_encode_changes before any change), PUTs, reads back.
 // action 'fps': changes ONE thing on ONE camera: main stream (ID 0) FrameRate to the given value; nothing else.
+// action 'cap': changes ONE thing on ONE camera: main stream (ID 0) BitRate (the VBR ceiling, kbps); nothing else.
 // action 'restore': PUTs the given saved page (body.restore) back exactly. Refuses recorders. Only the stream page, record search and sign-in.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { login, get, dig, SEARCH, LOGIN } from './camera.ts';
@@ -103,7 +104,7 @@ Deno.serve(async req => {
       const cut = r.aus.findIndex(a => (a.ts - r.aus[0].ts) / 90000 > 8);
       const mp4 = toMp4(cut > 0 ? r.aus.slice(0, cut) : r.aus, r.sps, r.pps, w, h, r.hevc ? r.vps : null);
       if (body.save !== false) out.drive = await driveSave(mp4, String(body.label || 'clip') + '.mp4', String(body.folder || 'Retention test'));
-    } else if (action === 'smart' || action === 'fps' || action === 'restore') {
+    } else if (action === 'smart' || action === 'fps' || action === 'cap' || action === 'restore') {
       const before = (await get(s, PAGE)).json?.Data;
       if (!before?.VideoStreamInfos) throw new Error('stream page did not answer');
       out.before = before;
@@ -120,6 +121,12 @@ Deno.serve(async req => {
         const main = want.VideoStreamInfos.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
         if (!main || !('FrameRate' in main)) throw new Error('this camera has no frame rate setting');
         main.FrameRate = fps;
+      } else if (action === 'cap') {
+        const cap = Number(body.cap); if (!(cap >= 512 && cap <= 8192)) throw new Error('cap must be 512 to 8192 kbps');
+        want = structuredClone(before);
+        const main = want.VideoStreamInfos.find((v: any) => v?.ID === 0)?.VideoEncodeInfo;
+        if (!main || !('BitRate' in main)) throw new Error('this camera has no bit rate setting');
+        main.BitRate = cap;
       } else {
         want = body.restore;
         if (!want?.VideoStreamInfos) throw new Error('no saved page to put back');
