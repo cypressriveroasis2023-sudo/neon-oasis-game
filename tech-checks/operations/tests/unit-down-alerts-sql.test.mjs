@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {PGlite} from '@electric-sql/pglite';
 const read = f => readFileSync(new URL('../../docs/db-changes/' + f, import.meta.url), 'utf8');
-const OWNER = '00000000-0000-4000-8000-000000000001', IT = '00000000-0000-4000-8000-000000000002';
+const OWNER = 'e4abc521-1ef3-45a6-9829-b87faff78210', OTHER = '00000000-0000-4000-8000-000000000001', IT = '00000000-0000-4000-8000-000000000002';
 
 async function fresh(extra = 0) {
   const db = new PGlite();
@@ -18,7 +18,7 @@ async function fresh(extra = 0) {
     create table inhand_private.router_alerts(unit_key text, kind text, created_at timestamptz default now());
     create table public.profiles(user_id uuid, role text, active boolean, archived_at timestamptz);
     create table public.app_notifications(recipient_user_id uuid, kind text, title text, body text, unit_tag text);
-    insert into public.profiles values ('${OWNER}','owner',true,null),('${IT}','it',true,null);
+    insert into public.profiles values ('${OWNER}','owner',true,null),('${OTHER}','owner',true,null),('${IT}','it',true,null);
     insert into public.camera_devices values (1,'SNIPER 302','S','active','x'),(2,'SPOTTER 9','c1','active','x'),(3,'SPOTTER 9','c2','active','x'),(4,'SHOP 1','s','active','x');
     insert into app_private.cos_mhelp_unit_link values ('SNIPER 302','a'),('SPOTTER9','b'),('SHOP 1','c');
     insert into app_private.cos_mhelp_field_list values ('a','FIELD','Golf Cars'),('b','FIELD','Duke'),('c','SHOP','COS');
@@ -60,7 +60,7 @@ test('ten minutes first; shop units, old readings and older outages never alert'
   await set(db, 4, 'down', 20); assert.deepEqual(titles(await run(db)), []);
 });
 
-test('one alert an outage, to the Owner only; a second camera later does alert', async () => {
+test('one alert an outage, to James only, not another owner sign-in or IT; a second camera later does alert', async () => {
   const db = await fresh(); await on(db);
   await set(db, 2, 'down', 12); await set(db, 3, 'up', 500);
   const r = await run(db);
@@ -71,7 +71,7 @@ test('one alert an outage, to the Owner only; a second camera later does alert',
   await set(db, 3, 'down', 11);
   assert.deepEqual(titles(await run(db)), ['Unit down: SPOTTER 9']);
   assert.deepEqual(titles(await run(db)), []);
-  assert.equal((await db.query(`select count(*)::int n from public.app_notifications where recipient_user_id='${IT}'`)).rows[0].n, 0);
+  assert.equal((await db.query(`select count(*)::int n from public.app_notifications where recipient_user_id<>'${OWNER}'`)).rows[0].n, 0);
 });
 
 test('Back once, after ten minutes up; a camera that keeps dropping waits six hours', async () => {

@@ -1,6 +1,6 @@
-// cos-unit-down-alert: NOT DEPLOYED (test, 29 Dec 2026). Pushes camera and Sniper down / back alerts to the Owner's phone.
-// The rules live in Tech Check public.cos_unit_alerts_v1 (docs/db-changes/20261229_unit_down_alerts.sql), which is installed off.
-// Deploy as a loader pinned to a commit (it imports the router alert's message.ts). Same scheduler secret as the camera sweep.
+// cos-unit-down-alert: pushes camera and Sniper down / back alerts to the Owner's phone.
+// The rules live in Tech Check public.cos_unit_alerts_v1 (docs/db-changes/20261229_unit_down_alerts.sql).
+// Deployed as a loader pinned to a commit (it imports the router alert's message.ts). Same scheduler secret as the camera sweep.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
 import { pushPayload, readAlerts, targetsFor } from '../cos-router-down-alert/message.ts';

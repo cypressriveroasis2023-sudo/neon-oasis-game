@@ -1,4 +1,4 @@
--- Camera and Sniper down alerts to the Owner's phone. NOT APPLIED: built as a test (James Martin, 29 Dec 2026, 7:13 PM CT: "A").
+-- Camera and Sniper down alerts to the Owner's phone. LIVE 29 Dec 2026 on James Martin's "Yes" (7:43 PM CT); built on his "A" (7:13 PM CT).
 -- Why: COS pushes only when a ROUTER stays offline. A camera that stops with its router up, and every Sniper / CAM V, told nobody.
 -- Reads the kept up/down record (20261229_camera_updown.sql); asks no camera, router or vendor anything.
 -- Rules: a field unit (mHelp FIELD) whose camera has read Down for 10 minutes on a current reading; one alert a unit;
@@ -6,7 +6,8 @@
 --   failing later on the same unit does alert; Back once every camera in the alert has been up 10 minutes; over 10 units
 --   at once is one message (a carrier, Star4Live or COS, not ten units). Outages that began before `since` never alert.
 --   Skipped when the router alert already told him about that unit in this outage.
--- Off: update app_private.unit_alert_gate set mode='off';   (it is installed off)
+-- Sent by function cos-unit-down-alert, cron job cos-unit-down-alert (every 5 minutes).
+-- Off: update app_private.unit_alert_gate set mode='off';   (it installs off; on = mode 'on', since = now())
 -- Rollback: select cron.unschedule('cos-unit-down-alert') if scheduled; drop function public.cos_unit_alerts_v1(boolean);
 --   drop function app_private.unit_alert_state(timestamptz); drop table app_private.unit_alerts; drop table app_private.unit_alert_gate;
 create table if not exists app_private.unit_alert_gate(
@@ -85,7 +86,9 @@ begin
     end if;
   end loop;
 
-  select array_agg(user_id) into v_owner from public.profiles where active and archived_at is null and role::text='owner';
+  -- James only (the same account the morning summary pushes to), not every owner sign-in.
+  select array_agg(user_id) into v_owner from public.profiles where active and archived_at is null and role::text='owner'
+    and user_id='e4abc521-1ef3-45a6-9829-b87faff78210';
   select coalesce(jsonb_agg(x || jsonb_build_object('recipients', to_jsonb(coalesce(v_owner,'{}'::uuid[])))), '[]') into v_out from jsonb_array_elements(v_out) x;
   if not p_dry and jsonb_array_length(v_out) > 0 then
     insert into public.app_notifications(recipient_user_id, kind, title, body, unit_tag)
