@@ -731,6 +731,7 @@ const RESTART_CSS = `
 #mgToday{padding-top:14px}
 #mgToday h2,#mgToday h3,#mgToday h4,#mgToday p{margin:0}
 #mgToday .mt-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(120deg,rgba(47,211,166,.16),transparent 60%),#0a1b33}
+#mgToday .mt-heroacts{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 #mgToday .mt-hero.act{background:linear-gradient(120deg,rgba(227,38,45,.24),transparent 60%),#0a1b33}
 #mgToday .mt-hero h2{font-size:clamp(24px,3.2vw,34px);line-height:1.1;font-weight:850;color:#fff}#mgToday .mt-hero p{margin-top:6px;color:var(--tx2);font-size:14px}
 #mgToday .mt-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:12px 0}
@@ -779,7 +780,8 @@ const RESTART_CSS = `
 #mgShelfBox .shunit{display:flex;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:12px;background:#12284a}
 #mgShelfBox .shunit b{font-size:16px}#mgShelfBox .shunit small{display:block;font-size:13px;color:var(--tx2);overflow-wrap:anywhere}
 #mgShelfBox .shunit .mgshot{flex:none;width:64px;min-width:0;margin:0;padding:0;overflow:hidden}#mgShelfBox .shunit .mgshot img{width:64px;height:64px;object-fit:cover;border-radius:8px}#mgShelfBox .shunit .mgshot span{display:none}
-#mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
+#mgShelfBox h4{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#mgShelfBox .shadd,#mgShelfBox .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#mgShelfBox .shadd{margin-left:auto}
+#shText .shacts{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}#shText .shgo{border:0;border-radius:10px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font-family:inherit;font-size:15px;font-weight:800;padding:10px 14px;min-height:44px;cursor:pointer}#shText .lk{min-height:44px}#mgShelfBox .shacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}#mgShelfBox .shacts button{min-height:44px;margin:0}
 .shkinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:0 0 14px}
 .shkind{display:grid;gap:2px;justify-items:start;text-align:left;min-height:88px;padding:12px;border:1px solid var(--line);border-left:5px solid var(--up);border-radius:14px;background:linear-gradient(160deg,#12284a,#0a1b33);color:#fff;font-family:inherit;cursor:pointer}
 .shkind.low{border-left-color:var(--warn)}.shkind b{font-size:30px;line-height:1.1}.shkind span{font-size:16px;font-weight:700}.shkind small{font-size:14px;color:var(--up)}.shkind.low small{color:var(--warn)}
@@ -4025,7 +4027,8 @@ function mgTodayDraw(d){
   $("mgToday").replaceChildren(
     h("header",{class:"mt-hero"+(t.act ? " act" : "")},h("div",{role:"status"},h("h2",{text:t.act || !reading ? t.headline : "Reading what needs you…"}),
         h("p",{text:(MG.err ? MG.err+" " : "")+(MG.at ? "Read "+fmtClock.format(new Date(MG.at))+"." : "")+(reading ? " Still reading the rest…" : "")})),
-      h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again")),
+      h("div",{class:"mt-heroacts"},TT ? h("button",{class:"lk",type:"button",id:"mgText",onclick:()=>TT({})},"Text a tech") : null,
+        h("button",{class:"lk",type:"button",disabled:MG.state==="loading",onclick:()=>{ mgLoad(true); mgNeeds(true); }},MG.state==="loading" ? "Reading…" : "Read again"))),
     h("div",{class:"mt-tiles"},...t.tiles.map(x=>h("button",{class:"mt-tile t-"+x.tone,type:"button","data-tile":x.key,onclick:()=>mgGo(x.go)},h("b",{text:x.value}),h("span",{text:x.label})))),
     mgOps(ops, reading),
     h("div",{class:"mt-cols"},
@@ -4308,6 +4311,20 @@ function shSent(d){
   return rows.length ? h("div",{class:"shsent"},...rows.map(x=>h("div",{class:"shrow"},h("b",{text:x.items.join(", ")||"Equipment"}),h("span",{text:"to "+x.to+" · "+mgClock(went(x))}),
     h("span",{class:x.state==="accepted" ? "ok" : "low",text:x.state==="accepted" ? "Signed for" : "Not signed yet"})))) : h("p",{class:"note",text:"Nothing has gone to a tech today."});
 }
+/* Text a tech (James, 30 Dec 2026: "He needs to get texted when ever we need to do it and we need to be able to text the techs also").
+   The sheet lives outside the board (src/techText.ts); the server lets only the Owner and IT send. */
+const TT = hooks && typeof hooks.techText==="function" ? hooks.techText : null;
+function ttShelfWords(d){ const short=shelfTally(d.shelf).kinds.filter(k=>k.short).map(k=>k.type+"s ("+k.units.length+" of "+(k.units.length+k.short)+")");
+  return short.length ? "The shelf needs "+short.join(", ")+". Please test some onto the shelf today (Tech Check, Shelf stock, + Add). Pick any that are free in the shop." : ""; }
+function ttBox(d){
+  if(!TT) return null;
+  const words=ttShelfWords(d);
+  return h("div",{class:"box ttbox",id:"shText"},h("h3",{text:"Text a tech"}),
+    h("p",{class:"note",text:words ? "The shelf is short. Send IT a text so they test units today." : "Send any tech a text from the office line."}),
+    h("div",{class:"shacts"},
+      words ? h("button",{class:"shgo",type:"button",onclick:()=>TT({toUsername:"Victor",text:words,title:"Text Victor about the shelf"})},"Text Victor about the shelf") : null,
+      h("button",{class:words ? "lk" : "shgo",type:"button",onclick:()=>TT({})},"Text a tech")));
+}
 function shDraw(){
   const d=shData(), box=$("shelfBody"); if(!d) return;
   const own=shOwn(), at=own ? MG.at : SH.at, busy=own ? MG.state==="loading" : SH.state==="loading";
@@ -4315,6 +4332,7 @@ function shDraw(){
   box.replaceChildren(
     h("div",{class:"shkinds",role:"group","aria-label":"How many of each are ready"},...shRack(t.kinds).map(k=>h("button",{type:"button",class:"shkind"+(k.short ? " low" : " full"),onclick:()=>jump(k.type)},h("b",{text:String(k.units.length)}),h("span",{text:k.type}),h("small",{text:(k.short ? "Need "+k.short+" more" : "Stocked")+(k.waiting.length ? " · "+k.waiting.length+" not ready" : "")})))),
     mgShelf(d),
+    ttBox(d),
     h("div",{class:"box",id:"shSentBox"},h("h3",{text:"Sent to techs today"}),shSent(d)),
     h("p",{class:"note shread"},"Read at "+mgClock(new Date(at).toISOString())+". ",h("button",{class:"lk",type:"button",disabled:busy,onclick:()=>shReload()},busy ? "Reading…" : "Read again")));
 }
