@@ -96,5 +96,26 @@ was over its 128-character limit. A shape check (lengths and character types onl
 shows `AVIGILON_WEP_USER_NONCE` and `AVIGILON_WEP_USER_KEY` are each 84 characters with a colon and
 a space in them, so each holds a label or both values, not the bare value. No password attempt was
 used, nothing else was sent. `wepConfigurationPresence` now reports `nonceClean` / `keyClean` and
-is not `configured` until both are bare values (no colon, no space, 48 characters or fewer).
+is not `configured` until both are bare values (no colon, no space, 96 characters or fewer).
 Next: James re-saves each secret with the bare value only, then the same read-only pilot runs again.
+
+## Pilot on Sniper 166: verified (30 Dec, ~2:00 PM CT)
+
+James re-saved the nonce (15 characters) and key (64 characters) as bare values. Two read-only runs
+of a one-off function (now a 410 stub), trusting only the COS WEP CA with full TLS validation,
+signed in with the existing `avigilon_username` / `avigilon_password` (first password, no failed
+attempts), and signed out each time (logout 200).
+
+| Check | Result |
+| --- | --- |
+| Sign-in (WEP token + ACC user) | 200, session received |
+| Cameras and health | 2 cameras, "166 - Camera 1 (new)" and "166 - Camera 2 (new)", both CONNECTED, active, 6.0C-H5A-BO1-IR |
+| Snapshot | Both JPEG 768x432, current picture |
+| Live video | `t=live&quality=high` stream read for 6 s then closed: both decode in Chrome, 768x432, 6.4 s, moving picture. A `range` on live is not honoured; the stream must be cut by the reader. |
+| Recording timeline | Both cameras record continuously since 7 Dec 2026 (14:45/14:50 UTC) up to now, with motion periods listed |
+| Recorded playback | Camera 1: 8 s clip from 1 hour back, 768x432, 7.7 s, decodes. Camera 2: the same request returned one key frame only (decodes, 0 s long). Not yet explained; may be the camera's idle frame rate. Needs a check before relying on Camera 2 playback. |
+| Events | `serverId` is required (from `/server/ids`: one server, "Sniper 166"). Returns recording-trigger events with camera, time and linked ids. |
+
+Without `quality=high` the clips come back at 384x216.
+Nothing changed on the recorder, the cameras, Watchful or COS monitoring.
+Pilot files are in the private `camera-wall` bucket under `wep-pilot-20261230/` (signed links expire after 2 hours).

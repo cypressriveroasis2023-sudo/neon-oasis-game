@@ -11,7 +11,7 @@ export function wepConfigurationPresence(readEnv: (name: string)=>string|undefin
   const present = (name: string) => {const value=readEnv(name);return typeof value==='string'&&!!value.trim();};
   // A pasted label or a second value ("User Nonce: ...") has a colon or a space; the token would
   // be malformed and the recorder refuses it. Report the shape problem, never the value.
-  const clean = (name: string) => {const value=(readEnv(name)??'').trim();return !!value&&!/[:\s]/.test(value)&&value.length<=48;};
+  const clean = (name: string) => {const value=(readEnv(name)??'').trim();return !!value&&!/[:\s]/.test(value)&&value.length<=96;};
   const noncePresent = present(WEP_SECRET_NAMES.nonce);
   const keyPresent = present(WEP_SECRET_NAMES.key);
   const nonceClean = clean(WEP_SECRET_NAMES.nonce), keyClean = clean(WEP_SECRET_NAMES.key);
