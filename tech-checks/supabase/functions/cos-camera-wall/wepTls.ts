@@ -66,3 +66,16 @@ export async function wepTrustOrBuiltIn(readEnv: (name: string) => string | unde
   const r = await wepTrust(n => n === WEP_TRUST_NAMES.pem ? COS_WEP_CA_PEM : n === WEP_TRUST_NAMES.sha256 ? COS_WEP_CA_SHA256 : undefined);
   return r.trust ? { trust: r.trust, reason: 'Built-in COS WEP certificate.' } : r;
 }
+
+/** The trust above plus the COS WEP CA kept on the server (wep_ca), so recorders COS signs itself are accepted too.
+    Each extra certificate goes through the same checks; a bad one is skipped, never trusted. */
+export async function wepTrustAll(readEnv: (name: string) => string | undefined, extraPems: string[] = []): Promise<{ trust: WepTrust | null; reason: string }> {
+  const base = await wepTrustOrBuiltIn(readEnv);
+  if (!base.trust) return base;
+  const pems = [...base.trust.pems], fingerprints = [...base.trust.fingerprints];
+  for (const p of extraPems.slice(0, 3)) {
+    const r = await wepTrust(n => n === WEP_TRUST_NAMES.pem ? p : undefined);
+    for (const [i, f] of (r.trust?.fingerprints ?? []).entries()) if (!fingerprints.includes(f)) { fingerprints.push(f); pems.push(r.trust!.pems[i]); }
+  }
+  return { trust: Object.freeze({ pems, fingerprints }), reason: base.reason };
+}

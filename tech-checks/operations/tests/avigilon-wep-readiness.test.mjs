@@ -167,6 +167,11 @@ test('WEP built-in trust is the public COS CA, pinned, and a secret still takes 
   assert.deepEqual([...s.trust.fingerprints],[fp]);
   assert.equal((await tls.wepTrustOrBuiltIn(n=>({[N.pem]:fakePem,[N.sha256]:'00'.repeat(32)})[n])).trust,null);
 });
+test('WEP trust adds the server-kept COS CA, skips a bad one, never drops the built-in one',async()=>{
+  const all=await tls.wepTrustAll(()=>undefined,[fakePem,'-----BEGIN CERTIFICATE-----\n!!!\n-----END CERTIFICATE-----',fakePem]);
+  assert.deepEqual([...all.trust.fingerprints],[tls.COS_WEP_CA_SHA256,fp]);assert.equal(all.trust.pems.length,2);
+  const none=await tls.wepTrustAll(()=>undefined,[]);assert.deepEqual([...none.trust.fingerprints],[tls.COS_WEP_CA_SHA256]);
+});
 test('WEP landing probe passes only the pinned client and keeps redirects refused',async()=>{
   let init;const transport=async(_u,i)=>{init=i;throw Error('certificate rejected');};
   // An unissued target is refused before any request; the client is never used without an issued target.

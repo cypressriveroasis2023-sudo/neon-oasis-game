@@ -55,7 +55,7 @@ for(const it of [false,true]) test((it?'IT':'Owner')+' camera cards use the same
    assert.deepEqual(await actions(),[...(desk?[['Camera Desk',false],['Camera settings',false]]:[]),
      ['Cameras',false],['Details',false],['Email a vendor',false],...(mailable?[['Email customer',false]]:[]),['Firmware',false],['Fix record',false],
      ...(desk?[['Match Watchful',false]]:[]),['Other apps',false],...(label.startsWith('Helios')?[['Power',false]]:[]),
-     ['Router',true],['Up and down',false],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
+     ...(label.startsWith('Sniper')?[['Recorder video',false]]:[]),['Router',true],['Up and down',false],...(label==='Spotter 002'?[['Web ports',false]]:[]),['Where it is',false]]);
    assert.equal(await inBoard(host,root=>root.querySelector('.t-ck').disabled),!canCheck);
    await inBoard(host,root=>root.querySelector('[aria-controls="cameraRows"]').click());
    assert((await inBoard(host,root=>root.getElementById('cameraRows').textContent)).includes(seen));

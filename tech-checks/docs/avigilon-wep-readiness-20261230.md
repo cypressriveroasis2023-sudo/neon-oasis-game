@@ -152,3 +152,28 @@ Not yet known: the exact CSR and enable bodies and what they return; checked on 
 Needs: the appliance `administrator` password as an Edge Function secret (typed by James in the dashboard).
 The COS WEP CA key is still only in the Claude workspace; the plan moves signing into Supabase with a new CA made there
 (the key never leaves the server) and re-signs Sniper 166 with it.
+
+## Recorder certificate on every Sniper card (30 Dec 2026, PR, not live until James's go)
+
+James 4:07 PM CT chose "A" (COS trusts each recorder's factory certificate once). Tried and stopped, nothing changed:
+the Supabase runtime cannot read a recorder's real certificate (`node:tls` `getPeerCertificate` returns a placeholder
+"localhost" certificate for every host, Sniper 166's COS one included, from us-east-1 and us-west-1), and its strict TLS
+client refuses a factory certificate even when pinned. James 4:09 PM: "if it stops working I can put that on the units
+like we did directly"; 4:10 PM "Yes" to this build.
+
+- **Card:** the Recorder video section now shows on every Avigilon unit (Sniper, CAM V). A recorder that is not set up
+  (`wep` answers 404) shows five steps: open its admin page (link to the COS-confirmed address), make a certificate
+  request with that address as Common name, give COS the request file (read on the phone, only its text is sent),
+  save the certificate COS signs and upload it in the admin page, press Check. Phone and desktop.
+- **Server (`cos-camera-wall`, Owner/IT):** action `wep_cert` with `step` `info` / `sign` / `check`. `sign`: `wepCert.ts`
+  checks the request's own signature (RSA 2048+ or EC P-256/P-384), then signs a server certificate with the COS WEP CA:
+  CN and SAN = the address COS has confirmed for that recorder (`cos_av_wep_unit_v1` + `cos_av_wep_target_v1`), never
+  what the request asks, CA:FALSE, server use only, 825 days. `check`: reaches `/mt/api/rest/v1/health` over strict TLS;
+  if it answers, the unit is switched on (`app_private.wep_units`) and its Recorder video works from then on.
+- **The CA:** made on the server the first time a request is signed (ECDSA P-256, 10 years, pathlen 0); its key goes into
+  Vault as `cos_wep_ca_key` and never leaves the server. The built-in COS WEP Internal CA (Sniper 166) stays trusted.
+- **Database:** `tech-checks/docs/db-changes/20261230_wep_recorder_certs.sql` (tables `wep_ca`, `wep_certs`, `wep_units`,
+  seven service_role functions). Not applied.
+- **Nothing here signs in to a recorder's admin page or changes a recorder, a camera or monitoring.**
+- Tests: `avigilon-wep-cert.test.mjs` (Sniper 166's real request is the fixture; openssl verified the result),
+  `avigilon-wep-card` +2, `avigilon-wep-readiness` +1, `wep-cert-card.browser.spec.mjs` (3 widths), parity pin +1.
