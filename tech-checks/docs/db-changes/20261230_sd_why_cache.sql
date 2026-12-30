@@ -3,7 +3,7 @@
 -- report hit the 8 s limit (18 failures 29-30 Dec, in bursts of three at once).
 -- The cache is keyed by a fingerprint of that day's results (camera, verdict, checked time, gaps), so any new check, follow-up or
 -- gaps save makes the next read work it out again once. Nothing else in the report changes.
--- Applied as migration sd_why_cache_v1. Rollback at the bottom.
+-- APPLIED 30 Dec 2026 ~14:36 UTC as migration sd_why_cache_v1 (James 8:35 AM CT: "try again"). Checked: cached and live why identical for 28 and 29 Dec; report 1.2 s first read, 0.1 s after. Rollback at the bottom.
 
 create table if not exists app_private.sd_why_cache (
   day date primary key,
