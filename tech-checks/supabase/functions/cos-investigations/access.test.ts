@@ -27,7 +27,7 @@ function fakeDb(profiles: Record<string, Profile>, bound: string | null) {
         select: () => q,
         eq: (k: string, v: unknown) => { filters[k] = v; return q; },
         order: () => q,
-        limit: async () => { seen.owner_id = filters.owner_id as string; return { data: [row], error: null }; },
+        limit: async () => { if (name !== 'cos_investigations') return { data: [], error: null }; seen.owner_id = filters.owner_id as string; return { data: [row], error: null }; },
         maybeSingle: async () => {
           if (name === 'profiles') return { data: profiles[filters.user_id as string] || null };
           if (name === 'cos_investigator_owner') {

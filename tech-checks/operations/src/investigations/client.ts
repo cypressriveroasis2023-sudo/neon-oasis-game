@@ -16,8 +16,11 @@ export type Investigation = {
   begin?:number; end?:number; gaps?:string[]; timeline?:Entry[]; evidence?:Evidence[];
   history?:{revision:number;at:string;status:string}[];
   shortSite?:string; files?:{pdf?:string;video?:string};
+  archived?:Archived;
   report?:{confirmed?:string;possible?:string;questions?:string;response?:string;findings?:string;summary:string; customer:string; monitoring:string; coverage:string};
 };
+// Cleared out: hidden from the list, kept until purgeAfter, then deleted for good.
+export type Archived = {at:string; purgeAfter:string};
 export type Command =
   | {action:'start'; email:string; requestId:string}
   | {action:'cancel'|'approve'; id:string; revision:number}
@@ -25,6 +28,8 @@ export type Command =
 type HistoryRead = {action:'history';id:string;revision:number};
 type Read = HistoryRead | {action:'list'} | {action:'detail'; id:string};
 export const active = (s:Status) => s==='queued' || s==='running';
+// Cancel is offered until a case is approved or already cancelled.
+export const cancellable = (s:Status) => s!=='approved' && s!=='cancelled';
 export const attention = (s:Status) => s==='ready' || s==='needs_input' || s==='failed';
 
 export class CaseError extends Error {
@@ -76,7 +81,8 @@ function checked(v:any):Investigation {
      v.evidence?.some((e:Evidence)=>[e.offset,e.previewStart].some(x=>x!=null&&(!Number.isFinite(x)||x<0)) ||
        (e.clock!=null&&!time(e.clock)) || [e.event,e.headline].some(x=>x!=null&&!string(x)) ||
        [e.posterOnly,e.key].some(x=>x!=null&&typeof x!=='boolean'))) throw invalid();
-  return {...v,
+  const archived = v.archived && time(v.archived.at) && time(v.archived.purgeAfter) ? {at:v.archived.at,purgeAfter:v.archived.purgeAfter} : undefined;
+  return {...v, archived,
     files:v.files?{pdf:mediaLink(v.files.pdf,v.id),video:mediaLink(v.files.video,v.id)}:undefined,
     timeline:v.timeline?.map((e:Entry)=>({...e,url:monitoringLink(e.url)})),
     evidence:v.evidence?.map((e:Evidence)=>({...e,url:mediaLink(e.url,v.id),original:mediaLink(e.original,v.id),still:mediaLink(e.still,v.id)})),
@@ -118,4 +124,33 @@ export async function readSites(begin:number, end:number, fetcher=fetch, token?:
   const data=await response.json().catch(()=>null);
   if(!response.ok || !Array.isArray(data?.sites)) throw new CaseError('COS sites are unavailable.',response.status);
   return data.sites.filter((s:any)=>s && string(s.site) && Array.isArray(s.units) && s.units.every(string)).slice(0,2000);
+}
+
+async function post(body:object, fetcher:typeof fetch, token?:string|null){
+  const access=token===undefined ? await readParentAccessToken() : token;
+  if(!access) throw new CaseError('Sign in to COS to continue.',401);
+  let response:Response;
+  try {
+    response=await fetcher(endpoint,{method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(25000),
+      headers:{Authorization:'Bearer '+access,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  } catch { throw new CaseError('COS could not confirm this request. Refresh to check its status.'); }
+  const data=await response.json().catch(()=>null);
+  if(!response.ok) throw new CaseError(string(data?.error) ? data.error.slice(0,400) : 'COS could not complete this request.',response.status);
+  return data;
+}
+
+// Cleared-out cases, newest first.
+export async function readArchived(fetcher=fetch, token?:string|null):Promise<Investigation[]> {
+  const data=await post({action:'archived'},fetcher,token);
+  if(!Array.isArray(data?.cases)) throw invalid();
+  return data.cases.map(checked).filter((c:Investigation)=>!!c.archived);
+}
+
+// Clear a case out (on) or bring it back (off). Answers the archive dates, or null once restored.
+export async function setArchived(id:string, on:boolean, fetcher=fetch, token?:string|null):Promise<Archived|null> {
+  const data=await post({action:on?'archive':'restore',id},fetcher,token);
+  if(data?.id!==id) throw invalid();
+  if(!on){ if(data.archived!==null) throw invalid(); return null; }
+  if(!data.archived || !time(data.archived.at) || !time(data.archived.purgeAfter)) throw invalid();
+  return {at:data.archived.at,purgeAfter:data.archived.purgeAfter};
 }

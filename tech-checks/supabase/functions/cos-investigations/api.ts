@@ -10,6 +10,14 @@ const str = (s: unknown) => typeof s === 'string' ? s.trim() : '';
 const table = 'cos_investigations';
 const columns = 'id,revision,title,status,stage,progress,created_at,started_at,updated_at';
 const historyTable = 'cos_investigation_history';
+// James, 31 Dec 2026: "cancel an investigation also or clear it out but it can archive for a certain time".
+// Clearing out hides a case from the list; COS keeps it, restorable, for ARCHIVE_DAYS, then the daily
+// purge deletes the case and its files for good.
+export const ARCHIVE_DAYS = 90;
+const archiveTable = 'cos_investigation_archive';
+const bucketName = 'cos-investigations';
+const activeStatus = ['queued', 'running'];
+const cancellable = ['queued', 'running', 'needs_input', 'failed', 'ready'];
 type Revision = { revision: number; at: string; status: string };
 type View = Entry & {
   offset?: number;
@@ -77,7 +85,7 @@ type Backend = {
 // The case owner is the one bound Owner (cos_investigator_owner). James, 31 Dec 2026: IT gets
 // everything he can do on Investigate. An active IT account works in the bound Owner's cases, so every
 // case stays filed under the Owner and the worker, alerts and Vision tasks are unchanged.
-async function owner(db: any, token: string) {
+async function owner(db: any, token: string): Promise<{ who: string; actor: string } | null> {
   const { data, error } = await db.auth.getUser(token);
   const u = data?.user;
   if (error || !uuid(u?.id) || !u?.email_confirmed_at) return null;
@@ -87,7 +95,7 @@ async function owner(db: any, token: string) {
   if (p.role === 'owner') {
     const { data: bound } = await db.from('cos_investigator_owner').select('user_id').eq('user_id', u.id)
       .maybeSingle();
-    return bound?.user_id === u.id ? u.id : null;
+    return bound?.user_id === u.id ? { who: u.id, actor: u.id } : null;
   }
   if (p.role !== 'it' || p.must_change_password === true) return null;
   const { data: bound } = await db.from('cos_investigator_owner').select('user_id').eq('singleton', true)
@@ -95,7 +103,7 @@ async function owner(db: any, token: string) {
   if (!uuid(bound?.user_id)) return null;
   const { data: op } = await db.from('profiles').select('role,active,archived_at').eq('user_id', bound.user_id)
     .maybeSingle();
-  return op?.role === 'owner' && op.active === true && !op.archived_at ? bound.user_id : null;
+  return op?.role === 'owner' && op.active === true && !op.archived_at ? { who: bound.user_id, actor: u.id } : null;
 }
 
 export async function detail(db: any, j: any, archived = false) {
@@ -206,6 +214,46 @@ export async function detail(db: any, j: any, archived = false) {
   };
 }
 
+// Every file under one case's folder (and its subfolders), for the purge.
+async function caseFiles(db: any, folder: string, depth = 0): Promise<string[]> {
+  const out: string[] = [];
+  for (let offset = 0; offset < 20000; offset += 1000) {
+    const { data, error } = await db.storage.from(bucketName).list(folder, { limit: 1000, offset });
+    if (error) throw error;
+    if (!data?.length) break;
+    for (const f of data) {
+      const path = folder + '/' + f.name;
+      if (f.id == null) { if (depth < 3) out.push(...await caseFiles(db, path, depth + 1)); }
+      else out.push(path);
+    }
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+// Deletes archived cases whose time is up: files first, then the rows. A case whose files could not
+// all be removed keeps its rows and is tried again on the next run.
+export async function purgeArchived(db: any, limit = 5) {
+  const { data: due, error } = await db.rpc('cos_investigation_purge_due_v1', { p_limit: limit });
+  if (error) throw error;
+  const result = { due: (due || []).length, purged: 0, files: 0, failed: 0 };
+  for (const row of due || []) {
+    const id = typeof row === 'string' ? row : row?.case_id ?? row?.cos_investigation_purge_due_v1;
+    if (!uuid(id)) { result.failed++; continue; }
+    try {
+      const files = await caseFiles(db, id);
+      for (let i = 0; i < files.length; i += 100) {
+        const { error: e } = await db.storage.from(bucketName).remove(files.slice(i, i + 100));
+        if (e) throw e;
+      }
+      const { data: ok, error: e } = await db.rpc('cos_investigation_purge_v1', { p_case: id });
+      if (e || ok !== true) throw e || Error('not purged');
+      result.purged++; result.files += files.length;
+    } catch { result.failed++; }
+  }
+  return result;
+}
+
 export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: Backend) {
   return async function handle(req: Request) {
     const origin = req.headers.get('Origin');
@@ -236,11 +284,12 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
       return bad('Invalid request.');
     }
     try {
-      if (['run', 'probe', 'repairPlayback', 'nativeReviewShadow'].includes(b.action)) {
+      if (['run', 'probe', 'repairPlayback', 'nativeReviewShadow', 'purge'].includes(b.action)) {
         const candidate = req.headers.get('x-camera-cron-secret');
         if (origin || !candidate || candidate.length > 1024) return bad('Scheduled request required.', 403);
         const { data: ok, error } = await db.rpc('verify_camera_health_cron_secret', { candidate });
         if (error || ok !== true) return bad('Forbidden.', 403);
+        if (b.action === 'purge') return reply(await purgeArchived(db));
         if (b.action === 'nativeReviewShadow') {
           if (!nativeReviewShadow || Object.keys(b).some(k => k !== 'action')) return bad('Invalid native review request.');
           return reply(await nativeReviewShadow());
@@ -258,8 +307,17 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
       }
       const token = /^Bearer (\S+)$/i.exec(req.headers.get('Authorization') || '')?.[1];
       if (!token || token.length > 8192) return bad('Sign in to COS.', 401);
-      const who = await owner(db, token);
-      if (!who) return bad('Owner or IT access required.', 403);
+      const me = await owner(db, token);
+      if (!me) return bad('Owner or IT access required.', 403);
+      const { who, actor } = me;
+      const archivedRows = async (ids?: string[]) => {
+        let q = db.from(archiveTable).select('case_id,archived_at,archived_by,purge_after');
+        if (ids) q = q.in('case_id', ids);
+        const { data, error } = await q.limit(2000);
+        if (error) throw error;
+        return (data || []) as { case_id: string; archived_at: string; archived_by: string; purge_after: string }[];
+      };
+      const archiveInfo = (a: { archived_at: string; purge_after: string }) => ({ at: a.archived_at, purgeAfter: a.purge_after });
       const mine = () => db.from(table).select('*').eq('owner_id', who);
       const conflict = () => bad('This case changed. Refresh it before continuing.', 409);
       if (b.action === 'sites') {
@@ -277,7 +335,18 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
           ascending: false,
         }).limit(500);
         if (error) throw error;
-        return reply({ cases: data.map(described) });
+        const hidden = new Set((await archivedRows()).map(a => a.case_id));
+        return reply({ cases: data.filter((c: { id: string }) => !hidden.has(c.id)).map(described) });
+      }
+      if (b.action === 'archived') {
+        const rows = await archivedRows();
+        if (!rows.length) return reply({ cases: [] });
+        const { data, error } = await db.from(table).select(columns).eq('owner_id', who)
+          .in('id', rows.map(a => a.case_id));
+        if (error) throw error;
+        const by = new Map(rows.map(a => [a.case_id, a]));
+        return reply({ cases: (data || []).map((c: any) => ({ ...described(c), archived: archiveInfo(by.get(c.id)!) }))
+          .sort((x: any, y: any) => Date.parse(y.archived.at) - Date.parse(x.archived.at)) });
       }
       if (b.action === 'start') {
         const email = str(b.email);
@@ -298,7 +367,28 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
       const { data: j, error } = await mine().eq('id', b.id).maybeSingle();
       if (error) throw error;
       if (!j) return bad('Case unavailable.', 404);
-      if (b.action === 'detail') return reply({ item: await detail(db, j) });
+      if (b.action === 'detail') {
+        const [a] = await archivedRows([j.id]);
+        return reply({ item: { ...await detail(db, j), ...(a ? { archived: archiveInfo(a) } : {}) } });
+      }
+      if (b.action === 'archive') {
+        if (activeStatus.includes(j.status)) return bad('Cancel this investigation before clearing it out.', 409);
+        const [had] = await archivedRows([j.id]);
+        if (had) return reply({ id: j.id, archived: archiveInfo(had) });
+        const now = Date.now();
+        const row = { case_id: j.id, archived_by: actor, archived_at: new Date(now).toISOString(),
+          purge_after: new Date(now + ARCHIVE_DAYS * 86400000).toISOString() };
+        const { error: e } = await db.from(archiveTable).insert(row);
+        if (e && e.code !== '23505') throw e;
+        const [a] = await archivedRows([j.id]);
+        if (!a) throw Error('archive');
+        return reply({ id: j.id, archived: archiveInfo(a) });
+      }
+      if (b.action === 'restore') {
+        const { error: e } = await db.from(archiveTable).delete().eq('case_id', j.id);
+        if (e) throw e;
+        return reply({ id: j.id, archived: null });
+      }
       if (b.action === 'history') {
         if (!Number.isSafeInteger(b.revision) || b.revision < 1 || b.revision >= j.revision) {
           return bad('Select an earlier review.');
@@ -326,7 +416,7 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
       let patch;
       if (b.action === 'approve' && j.status === 'ready' && j.work.report) {
         patch = { status: 'approved', stage: 'Approved privately', approved_at: new Date().toISOString() };
-      } else if (b.action === 'cancel' && ['running', 'queued'].includes(j.status)) {
+      } else if (b.action === 'cancel' && cancellable.includes(j.status)) {
         patch = { status: 'cancelled', phase: 'done', stage: 'Cancelled', lease_until: null };
       } else if (b.action === 'revise' && ['ready', 'failed', 'needs_input'].includes(j.status)) {
         const note = str(b.note);

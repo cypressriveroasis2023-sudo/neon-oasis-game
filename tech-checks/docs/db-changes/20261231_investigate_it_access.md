@@ -11,7 +11,7 @@ James, 7:47 AM CT: "Make victors footage request area look exactly like mine." A
 - Stopped-case and ready-report alerts still go to the bound Owner only.
 - Nothing records which person pressed Approve (the case table has no such column).
 
-## Deploy
+## Deploy (done 31 Dec: v32 pinned to `fadbbf4`)
 `cos-investigations` as a loader pinned to the merge commit (live was v31, a loader pinned to `96feebe`).
 
 ## Rollback
