@@ -16,7 +16,7 @@ export type MwPage = {label: string; result: string; note: string | null; now: s
 export type MwCamera = {id: number; camera: string; result: string; note: string | null; disarmNote: string | null;
   light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; again: boolean; tries: number; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
 export type MwRun = {action: string; unit: string; live: boolean; runId: number | null; site: {name: string; week: string[]} | null; cameras: MwCamera[];
-  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null; startOver: boolean};
+  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null; startOver: boolean; linkNote?: string | null};
 export type MwLast = {id: number; at: string; status: string; watchful: string; by: string; undone: boolean; undoId?: number | null; undoAt?: string | null} | null;
 export type MwAnswer<T> = {ok: true; data: T} | {ok: false; error: string; unlinked?: boolean; retry?: boolean; busy?: boolean};
 
@@ -35,7 +35,7 @@ export function parseRun(v: any): MwRun | null {
   return {
     action: str(v.action, 20) || '', unit: str(v.unit, 80) || '', live: v.live === true,
     checkedAt: str(v.checked_at, 40), watchfulReadAt: str(v.watchful_checked_at, 40), compareRefreshed: v.compare_refreshed === true, compareNote: str(v.compare_note, 400),
-    startOver: v.start_over === true,
+    startOver: v.start_over === true, linkNote: str(v.link_note, 300),
     runId: Number.isFinite(Number(v.run_id)) && v.run_id !== null ? Number(v.run_id) : null,
     site: v.site && typeof v.site === 'object' ? {name: str(v.site.name, 120) || '', week: lines(v.site.week)} : null,
     cameras: v.cameras.slice(0, 8).map((c: any) => ({
@@ -86,3 +86,30 @@ export async function lastWatchful(unit: string, fetcher: typeof fetch = fetch, 
     return {ok: true, data: {live: r.json.live === true, last: parseLast(r.json), startOver: r.json.start_over === true, running: r.json.running === true}};
   } catch { return {ok: false, error: 'No connection.'}; }
 }
+
+/* The unit's Watchful site when no holiday list names it (31 Dec 2026, James: "A yes"): the current link, and every
+   Watchful site with the likely ones first, for the card's picker. linkSet saves the site a person picked (null clears it). */
+export type MwSite = {id: string; name: string; likely: boolean};
+export type MwLink = {id: string; name: string; source: 'hand' | 'mhelp'; by?: string | null} | null;
+export type MwLinkOptions = {link: MwLink; mhelpSite: string | null; sites: MwSite[]};
+export function parseLinkOptions(v: any): MwLinkOptions | null {
+  if (!v || v.ok !== true) return null;
+  const l = v.link && typeof v.link === 'object' && typeof v.link.id === 'string' ? v.link : null;
+  return {
+    link: l ? {id: l.id, name: str(l.name, 160) || '', source: l.source === 'hand' ? 'hand' : 'mhelp', by: str(l.by, 200)} : null,
+    mhelpSite: str(v.mhelp_site, 200),
+    sites: (Array.isArray(v.sites) ? v.sites : []).filter((s: any) => s && typeof s.id === 'string' && typeof s.name === 'string')
+      .slice(0, 400).map((s: any) => ({id: s.id.slice(0, 60), name: s.name.slice(0, 160), likely: s.likely === true})),
+  };
+}
+async function linkCall(body: Record<string, unknown>, fetcher: typeof fetch, token?: string | null): Promise<MwAnswer<MwLinkOptions>> {
+  try {
+    const r = await call(body, fetcher, token);
+    if (r.status !== 200) return {ok: false, error: failed(r)};
+    const data = parseLinkOptions(r.json);
+    return data ? {ok: true, data} : {ok: false, error: 'The answer could not be read.'};
+  } catch { return {ok: false, error: 'No connection. Try again.'}; }
+}
+export const linkOptions = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) => linkCall({action: 'link_options', unit}, fetcher, token);
+export const linkSet = (unit: string, projectId: string | null, fetcher: typeof fetch = fetch, token?: string | null) =>
+  linkCall({action: 'link_set', unit, watchful_project_id: projectId}, fetcher, token);
