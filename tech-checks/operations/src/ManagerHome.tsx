@@ -57,7 +57,26 @@ export function FleetBanner() {
   useEffect(() => onBoardCount(() => setTick(x => x + 1)), []);
   const b = boardCount();
   const line = b ? b.up + ' up, ' + b.down + ' down, ' + b.issues + ' with camera issues' + (b.unknown ? ', ' + b.unknown + ' unknown' : '') + '. Tap a number below to see only those.' : 'Reading the cameras\u2026';
-  return <div className='crg crg-top'><CosBanner eyebrow='Fleet board' title='Every unit in the field.' line={line} tiles={[]}/></div>;
+  // On a desk the board is one screen with nothing to scroll (the 11 Dec rule). It used to take the whole window; now the
+  // tray sits over it, so the board is told how much of the window that uses and takes exactly the rest.
+  const top = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = top.current; if (!el) return;
+    const root = document.documentElement;
+    const tray = document.querySelector('.cos-tray');
+    // Where this line is drawn the board starts under it; where it is left off (a desk) the board starts under the tray, which stays at the top.
+    const set = () => {
+      const line = el.getClientRects().length ? el.getBoundingClientRect().bottom + window.scrollY : 0;
+      root.style.setProperty('--cos-board-above', Math.max(0, Math.round(Math.max(line, tray ? tray.getBoundingClientRect().height : 0))) + 'px');
+    };
+    set();
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(set) : null;
+    watch?.observe(el);
+    if (tray) watch?.observe(tray);
+    window.addEventListener('resize', set);
+    return () => { watch?.disconnect(); window.removeEventListener('resize', set); root.style.removeProperty('--cos-board-above'); };
+  }, []);
+  return <div className='crg crg-top crg-fleet-top' ref={top}><CosBanner eyebrow='Fleet board' title='Every unit in the field.' line={line} tiles={[]}/></div>;
 }
 
 function Card({card, run, canText}: {card: HomeCard; run: (a: HomeAct) => void; canText: boolean}) {

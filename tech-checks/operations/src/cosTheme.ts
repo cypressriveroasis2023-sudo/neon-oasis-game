@@ -190,4 +190,6 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .toast{border-left-color:var(--cos-red)}
 /* 31 Dec 2026: the big wall picture lies over the COS tray, which stays at the top of the page. */
 .wbig{z-index:2147481000}
+/* 31 Dec 2026: on a desk the board is still one screen. Where the COS tray and the page line sit over it, the page says how much of the window they use (--cos-board-above) and the board takes the rest. Nothing set = the whole window, as before. */
+#cosb.wide:not(.tv){height:calc(100vh - var(--cos-board-above,0px));height:calc(100dvh - var(--cos-board-above,0px))}
 `;

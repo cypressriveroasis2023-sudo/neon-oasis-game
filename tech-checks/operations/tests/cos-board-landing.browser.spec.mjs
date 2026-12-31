@@ -882,21 +882,27 @@ test('on a desk the board is one screen: a slim bar, grouped counts, the list an
   await expect.poll(async () => (await layout()).pins.length).toBeGreaterThan(0);
   const first = await layout();
   expect(first).toMatchObject({wide: true, side: true, mapIn: 'boardSide', shown: []});
-  // No frame and no page title: the board starts at the menu's edge and the top of the window, and reaches the right edge.
+  // No frame and no page title. 31 Dec 2026: the Owner's menu is the tray across the top, so the board starts at the window's
+  // left edge, right under the tray, and reaches the right edge. The page banner is left off on a desk: every line over the
+  // board comes out of the map.
   await expect(app.locator('.company-utility-bar')).toBeHidden();
-  const menu = await app.locator('aside.operations-sidebar').evaluate(element => element.getBoundingClientRect().right);
-  expect(Math.abs(first.board.x - menu)).toBeLessThanOrEqual(1);
-  expect(first.board.y).toBeLessThanOrEqual(1);
+  await expect(app.locator('aside.operations-sidebar')).toBeHidden();
+  await expect(app.locator('.crg-fleet-top')).toBeHidden();
+  const above = await app.locator('.cos-tray').evaluate(element => element.getBoundingClientRect().bottom);
+  expect(above).toBeLessThanOrEqual(76);
+  expect(first.board.x).toBeLessThanOrEqual(1);
+  expect(Math.abs(first.board.y - above)).toBeLessThanOrEqual(1);
   expect(Math.abs(first.board.right - first.across)).toBeLessThanOrEqual(1);
-  // One screen: the board is exactly as tall as the window and the page itself has nothing to scroll.
-  expect(Math.abs(first.board.h - first.tall)).toBeLessThanOrEqual(1);
+  // One screen: the board takes exactly the rest of the window and the page itself has nothing to scroll.
+  expect(Math.abs(first.board.bottom - first.tall)).toBeLessThanOrEqual(1);
   expect(first.page).toBeLessThanOrEqual(first.tall + 1);
   // The tabs sit in the top bar. Camera readings and secondary inventory use separate rows.
   expect(first).toMatchObject({tabsInBar: true, countTops: 2});
   // Side by side: the list on the left with room of its own, the map beside it, all of the map on screen in its own shape.
   expect(first.main.right).toBeLessThanOrEqual(first.map.x);
   expect(first.main.w).toBeGreaterThanOrEqual(info.project.name === 'desktop-1440' ? 480 : 420);
-  expect(first.map.h).toBeGreaterThanOrEqual(info.project.name === 'desktop-1440' ? 420 : 280);
+  // 31 Dec 2026: the tray takes 70px of the window, so the map is that much shorter than when the board had the whole window.
+  expect(first.map.h).toBeGreaterThanOrEqual(info.project.name === 'desktop-1440' ? 390 : 280);
   expect(first.map.bottom).toBeLessThanOrEqual(first.tall + 1);
   expect(Math.abs(first.map.w / first.map.h - 649.5 / 660)).toBeLessThan(0.02);
   // The list scrolls inside its own pane, which ends at the bottom of the window.

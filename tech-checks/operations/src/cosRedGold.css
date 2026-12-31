@@ -13,7 +13,7 @@ html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .c
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main{grid-column:auto!important;padding:18px 24px 40px!important}
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .cos-more-back{display:none!important}
 
-html #root#root#root#root .operations-shell .cos-tray{position:sticky;top:0;z-index:1044;display:flex;align-items:center;gap:8px;padding:10px 24px;background:#000;border-bottom:1px solid var(--crg-hair);box-shadow:0 1px 0 rgba(227,38,45,.55),0 12px 24px -18px #000}
+html #root#root#root#root .operations-shell .cos-tray{position:sticky;top:0;z-index:1044;display:flex;align-items:center;gap:8px;padding:10px 24px;margin:0!important;background:#000;border-bottom:1px solid var(--crg-hair);box-shadow:0 1px 0 rgba(227,38,45,.55),0 12px 24px -18px #000}
 html #root#root#root#root .operations-shell .cos-tray-brand{flex:none!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;justify-self:auto!important;width:auto!important;min-width:0;min-height:0!important;height:auto!important;margin:0 10px 0 0!important;padding:0!important;gap:0!important}
 html #root#root#root#root .operations-shell .cos-tray-brand .company-eye.cos-company-logo{display:block;width:138px!important;max-width:none!important;height:auto!important;max-height:none!important}
 html #root#root#root#root .operations-shell .cos-tray-tabs{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px}
@@ -239,4 +239,13 @@ html #root#root#root#root .operations-shell .cos-tray-brand .company-eye.cos-com
 html #root#root#root#root .operations-shell .cos-tray-tabs{order:9;flex:1 1 100%}
 html #root#root#root#root .operations-shell .cos-tray-panel{top:115px}
 html #root#root#root#root .operations-shell .crg-banner>.crg-logo{display:none}
+}
+
+/* Fleet on a desk stays one screen with nothing to scroll (the 11 Dec rule): the tray, then the board takes all the rest of the
+   window. The page banner is left off there, because every line over the board comes out of the map; the tray carries the logo
+   and lights the Fleet tab, and the board's own number tiles are right under it. A phone scrolls anyway and keeps its banner. */
+@media(min-width:701px){
+html[data-cos-tray]:not([data-cos-home]) #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main:has(>.cos-fleet-dashboard>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-dashboard>.cos-fleet-drawer[hidden])){padding:0!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main:has(>.cos-fleet-dashboard>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-dashboard>.cos-fleet-drawer[hidden]))>.crg-fleet-top{display:none}
+html[data-cos-tray] #root#root#root#root .operations-shell .cos-board-landing[data-board='on']>:is(.cos-board-host,.cos-board-waiting){min-height:calc(100vh - var(--cos-board-above,0px))}
 }
