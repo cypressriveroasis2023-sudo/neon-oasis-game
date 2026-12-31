@@ -9,6 +9,7 @@ import './ownerReportDesk.css';
 import './textBlastDesk.css';
 import StaffTextReminders from './StaffTextReminders';
 import TechTextCard from './TechTextCard';
+import CameraAccessIntakeDesk from './CameraAccessIntakeDesk';
 import {cosTime} from './cosTime';
 import {readTextPeople, readTextSetup, sendTestText, sendTexts, setTextOptout, textReplies} from './textBlastDesk';
 import {MAX_SITES, TEXT_MAX, finalText, findSites, repliesStatus, replyLines, resultLine, sendPlan, stateWords, textProblem, textable, type Picked, type TextPerson, type TextReplies, type TextResult, type TextSetup} from './textBlast';
@@ -135,6 +136,7 @@ export default function TextBlastDesk({owner, reads = REAL}: {owner: boolean; re
     </header>
 
     <TechTextCard/>
+    <CameraAccessIntakeDesk owner={owner}/>
     <StaffTextReminders/>
     {setup && <ul className='ord-list'>
       <li className='ord-card' data-section='message'>
