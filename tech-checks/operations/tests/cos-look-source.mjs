@@ -24,6 +24,16 @@ function beforeVictronCameraRoute(name,source){
 }
 /** Restore the reviewed COS-look edits (28 Nov 2026) to the bytes before them. Unlisted files pass through. */
 export function beforeCosLookSource(name,source){
+ // Reverse the exact reviewed Scheduled dispatch Owner preview declarations before the pinned Victron baseline.
+ const scheduled=name==='App.tsx'?[
+   ["import ScheduledDispatchDesk from './ScheduledDispatchDesk';\n",""],
+   ["  'Scheduled dispatch':'Review the day’s staff routes and full job closeout instructions before automatic texts are enabled.',\n",""],
+   ["        :active==='Scheduled dispatch'?<ScheduledDispatchDesk owner={session?.role==='Owner'}/>\n",""],
+ ]:name==='workspaceNavigation.ts'?[
+   ["'COS Health','Scheduled dispatch','Dispatch'","'COS Health','Dispatch'"],
+   ["'Text customers','COS Health','Scheduled dispatch'];","'Text customers','COS Health'];"],
+ ]:[];
+ for(const [from,to] of scheduled){assert.equal(source.split(from).length-1,1,name+': exact scheduled dispatch preview block');source=source.replace(from,to);}
  source=beforeVictronCameraRoute(name,source);
  const file=manifest.files.find(item=>item.path===name);
  if(!file)return source;
