@@ -95,7 +95,7 @@ const CSS = `
 .ttx-pick{background:#0c0c0b;color:#f4f0e2;border:1px solid #8a6d1b;border-radius:999px;padding:7px 12px;cursor:pointer;font-size:14px}
 .ttx textarea{width:100%;box-sizing:border-box;min-height:110px;background:#0c0c0b;color:#fff;border:1px solid #b8962e;border-radius:12px;padding:10px 12px;font:inherit;resize:vertical}
 .ttx-count{text-align:right;color:#c5bfb2;font-size:13px;margin-top:4px}.ttx-count.over{color:#ff8a8f}
-.ttx-send{display:block;width:100%;margin-top:14px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420);color:#0a0a0a;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;cursor:pointer}
+.ttx-send{display:block;width:100%;margin-top:14px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420) #d4af37;color:#0a0a0a;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;cursor:pointer}
 .ttx-send:disabled{opacity:.5;cursor:default}
 .ttx-say{margin-top:12px;padding:10px 12px;border-radius:10px;background:#1c1b19}.ttx-say.ok{border-left:4px solid #3fcf7a}.ttx-say.bad{border-left:4px solid #e3262d}
 .ttx-say ul{margin:6px 0 0;padding-left:18px}

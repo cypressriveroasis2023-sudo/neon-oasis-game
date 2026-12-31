@@ -19,7 +19,8 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} has a visible dir
  else await app.getByRole('region',{name:'Fleet Dashboard shortcut'}).getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
  await expect(app.getByRole('heading',{name:'Fleet Dashboard',exact:true})).toBeVisible();
  const phone=page.viewportSize().width<=700;
- const navigation=app.getByRole('navigation',{name:phone?'Mobile Operations navigation':'COS Operations',exact:true});
+ // 31 Dec 2026: the Owner's tabs are the tray across the top at every width.
+ const navigation=app.getByRole('navigation',{name:it?(phone?'Mobile Operations navigation':'COS Operations'):'COS tray',exact:true});
  // Since 23 Dec 2026 a tech's phone bar is the owner's own bar (James: COS on Victor's phone "like mine
  // minus the owner app controls"), so there the button reads "Fleet" for both. The desktop side menu
  // still calls it "Fleet Dashboard" for a tech.
@@ -168,8 +169,8 @@ for(const it of [false,true])test(`${it?'IT':'Owner'} repeated Camera Health and
    if(!await button.isVisible())await mobile.getByRole('button',{name:'More',exact:true}).click();
    await button.click();
   }else if(label==='Fleet Dashboard'){
-   const nav=await mobile.isVisible()?mobile:sidebar;
-   await nav.getByRole('button',{name:'Fleet',exact:true}).click();
+   // 31 Dec 2026: the Owner's Fleet tab is in the tray across the top.
+   await app.getByRole('navigation',{name:'COS tray',exact:true}).getByRole('button',{name:'Fleet',exact:true}).click();
   }else{
    // Owner health is an advertised Fleet tab; IT retains its Camera Health entry.
    await openWorkspace(app,'Fleet Dashboard');

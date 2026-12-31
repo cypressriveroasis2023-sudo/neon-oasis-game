@@ -46,7 +46,7 @@
 }
 #root#root#root .router-workspace a{color:var(--cos-lux-strong)!important;text-align:center;background:var(--cos-lux-faint)!important}
 #root#root#root .router-workspace :is(.rc-primary,.rc-fix){
-  color:var(--cos-gold-button-ink)!important;background:var(--cos-gold-button)!important;
+  color:var(--cos-gold-button-ink)!important;background:var(--cos-gold-button) #d4af37!important;
   font-weight:800!important;box-shadow:var(--r-gold-shadow)!important;border:1px solid #fff3!important
 }
 #root#root#root .router-workspace button:disabled{cursor:default;opacity:.57}

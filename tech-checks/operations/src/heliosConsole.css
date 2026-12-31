@@ -113,7 +113,7 @@
 .hc-facts div{min-width:0;padding:10px 12px;border:1px solid var(--hc-hair);border-radius:12px;background:var(--hc-card)}
 .hc-facts dt{font-size:11px;color:var(--hc-mute)}.hc-facts dd{margin:3px 0 0;font-size:13.5px;font-weight:600;overflow-wrap:anywhere}
 .hc-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:14px;padding:10px 16px;border-radius:12px;border:1px solid rgba(238,231,211,.5);
-  background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420);color:#0a0a0a!important;font-size:13.5px;font-weight:600;text-decoration:none}
+  background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420) #d4af37;color:#0a0a0a!important;font-size:13.5px;font-weight:600;text-decoration:none}
 .hc-foot{margin:10px 0 0;font-size:11.5px;color:var(--hc-mute)}
 
 /* Tabs along the bottom, as on the Victron console. The picked one is white with a red glow line. */

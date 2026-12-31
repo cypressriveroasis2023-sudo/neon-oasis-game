@@ -172,7 +172,7 @@ const STYLE = '#cosLoadTiming{position:fixed;inset:0;z-index:2147483000;display:
   + '#cosLoadTiming h2{margin:0;font-size:18px;color:var(--cos-lux,#f9f8f6)}#cosLoadTiming p{margin:0;color:#b9b6ac}'
   + '#cosLoadTiming pre{margin:0;flex:1;min-height:120px;overflow:auto;padding:12px;border-radius:10px;background:#000;border:1px solid #1c1c20;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}'
   + '#cosLoadTiming .row{display:flex;flex-wrap:wrap;gap:8px}#cosLoadTiming button{min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--cos-lux-soft,#3a3320);background:#0c0c0e;color:var(--cos-lux,#f9f8f6);font:600 14px system-ui,-apple-system,sans-serif;cursor:pointer}'
-  + '#cosLoadTiming button[aria-pressed="true"],#cosLoadTiming button.main{background:linear-gradient(180deg,#f2d680,#d4af37);color:#0a0a0a;border-color:rgba(238,231,211,.5)}';
+  + '#cosLoadTiming button[aria-pressed="true"],#cosLoadTiming button.main{background:linear-gradient(180deg,#f2d680,#d4af37) #d4af37;color:#0a0a0a;border-color:rgba(238,231,211,.5)}';
 
 /** More > Load timing. Plain DOM, so no screen of the app changes to show it. */
 export function openLoadTiming(): void {

@@ -39,7 +39,7 @@ html:not([data-theme='light']) #root#root .operations-shell .ord.tbd textarea{fo
 html:not([data-theme='light']) #root#root .operations-shell .ord.tbd textarea::placeholder,
 html:not([data-theme='light']) #root#root .operations-shell .ord.tbd input::placeholder{color:#b5ae9d!important;opacity:1}
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go:not(:disabled),
-html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=true]{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=true]{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-go[data-armed]:not(:disabled){border:2px solid #edc27b!important;box-shadow:0 0 0 3px rgba(237,194,123,.25)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-pressed=false]{background:#080707!important;color:#f6f0e4!important;border:1px solid rgba(212,175,55,.35)!important;box-shadow:none!important}
 .tbd-test{margin-top:14px;padding-top:12px;border-top:1px solid rgba(212,175,55,.22);display:grid;gap:6px}

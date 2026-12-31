@@ -45,8 +45,10 @@ test('every company destination remains reachable with a dark responsive boundar
   for (const workspace of workspaces.filter(name => !retired.has(name))) {
     const previousHash=await frame.locator('body').evaluate(()=>location.hash);
     await openWorkspace(frame, workspace);
-    const phoneMore=workspace==='Operations'&&await frame.getByRole('navigation',{name:'Mobile Operations navigation',exact:true}).isVisible();
-    if(phoneMore)await expect(frame.getByRole('dialog',{name:'Operations navigation',exact:true})).toBeVisible();
+    // 31 Dec 2026: with the Owner's tray, "Operations" (what More was) is the All tools panel at every width: it opens over the page and the address stays.
+    const tray=await frame.getByRole('navigation',{name:'COS tray',exact:true}).count()>0;
+    const phoneMore=workspace==='Operations'&&(tray||await frame.getByRole('navigation',{name:'Mobile Operations navigation',exact:true}).isVisible());
+    if(phoneMore)await expect(frame.getByRole('dialog',{name:tray?'All tools':'Operations navigation',exact:true})).toBeVisible();
     await expect.poll(() => frame.locator('body').evaluate(()=>location.hash)).toBe(phoneMore?previousHash:'#' + workspace.toLowerCase().replaceAll(' ','-'));
     await expect(frame.locator('.owner-it-main')).toBeVisible();
     const measurements = await frame.locator('body').evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,background:getComputedStyle(document.body).backgroundColor,text:getComputedStyle(document.body).color}));

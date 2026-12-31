@@ -8,7 +8,7 @@ import {workspaces, hiddenWorkspaces, readWorkspaceRoute, workspaceHash} from '.
 import {canOpenWorkspace} from '../src/cosCapabilities.ts';
 
 const NOW = Date.parse('2026-12-31T17:30:00Z');   // 11:30 AM Central
-const may = {canOpen: () => true, tracker: true, power: true};
+const may = {tracker: true, power: true};
 
 test('the tray keeps Home first, drops what it does not know, and never holds more than twelve', () => {
   assert.deepEqual(cleanPins(null), [...DEFAULT_PINS]);
@@ -50,7 +50,9 @@ test('the tabs follow the pins, leave out what this sign-in may not open, and al
   assert.deepEqual(tabs.filter(t => t.here).map(t => t.key), ['Fleet Dashboard']);
   // No power or tracker for this sign-in: those tabs are not offered.
   assert.deepEqual(trayTabs([HOME, 'Victron VRM', 'Unit Tracker'], {...may, tracker: false, power: false}, HOME).map(t => t.key), [HOME]);
-  assert.deepEqual(trayTabs([HOME, 'Team'], {...may, canOpen: w => w !== 'Team'}, HOME).map(t => t.key), [HOME]);
+  // As More did, All tools still lists Victron Power for that sign-in; the Unit Tracker stays out.
+  assert.deepEqual(trayGroups({...may, tracker: false, power: false}, 'victron').flatMap(g => g.items.map(x => x.key)), ['Victron VRM']);
+  assert.deepEqual(trayGroups({...may, tracker: false, power: false}, 'tracker').flatMap(g => g.items.map(x => x.key)), []);
   // A tool opened from All tools that is not pinned shows as a tab while you are on it.
   const visiting = trayTabs([HOME], may, 'COS Health');
   assert.deepEqual(visiting.map(t => [t.key, t.here, t.pinned]), [[HOME, false, true], ['COS Health', true, false]]);

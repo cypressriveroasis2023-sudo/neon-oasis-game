@@ -295,9 +295,9 @@ function OwnerApp() {
   const ownerInitials=String(session?.name||'Owner').split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase();
   return <div className={'shell operations-shell company-shell'+(!fleetOnly&&!dailyOnly?' cos-approved-shell':'')+(dailyOnly?' cos-it-shell':'')+(active==='Fleet Dashboard'?' operations-field-view':'')}>
     {menu&&<button type='button' className='operations-menu-backdrop' aria-label='Dismiss menu' tabIndex={-1} onClick={()=>setMenu(false)}/>}
-    {!fleetOnly&&!dailyOnly&&<CosTray active={active} navigate={navigate} session={session} tracker={trackerAccess(session)} power={!!session&&fleetVrmReadAllowed(session)} onVision={openVision} onSignOut={()=>openLegacy('logout')} link={authorized?'ok':checking?'wait':'no'} name={session?.name}/>}
+    {!fleetOnly&&!dailyOnly&&<CosTray active={active} navigate={navigate} tracker={trackerAccess(session)} power={!!session&&fleetVrmReadAllowed(session)} onVision={openVision} onSignOut={()=>openLegacy('logout')} link={authorized?'ok':checking?'wait':'no'} name={session?.name}/>}
     <aside ref={menuRef} role={menu?'dialog':undefined} aria-modal={menu?true:undefined} className={'operations-sidebar'+(menu?' operations-sidebar-open':'')} aria-label='Operations navigation'>
-      <div className='company-brand'><AnimatedEye full/></div>
+      {(fleetOnly||dailyOnly)&&<div className='company-brand'><AnimatedEye full/></div>}
       <button type='button' className='secondary operations-menu-close' onClick={()=>setMenu(false)}>Close menu <span aria-hidden='true'>×</span></button>
       <p className='company-nav-heading'>Your workspace</p>
       <nav className='operations-area-nav' aria-label='COS Operations'>{fleetOnly||dailyOnly?fleetWorkspaces.filter(workspace=>!dailyOnly||workspace!=='IT Dashboard').map(workspace=>({workspace,label:label(workspace),icon:({'IT Dashboard':'dashboard','Fleet Dashboard':'map','InHand Routers':'router','Camera Health':'camera','Victron VRM':'power','MHelp':'operations','Unit Tracker':'units','Tech Check':'operations'} as Record<string,string>)[workspace]||'dashboard'})).map(area=><button type='button' key={area.workspace} className={selectedArea===area.workspace?'active':''} onClick={()=>navigate(area.workspace)} aria-current={selectedArea===area.workspace?'page':undefined}><AreaIcon name={area.icon}/>{area.label}</button>):<ApprovedCosNavigation active={active} navigate={navigate} onVision={openVision}/>}</nav>
@@ -307,7 +307,7 @@ function OwnerApp() {
     </aside>
     <main className='owner-it-main' inert={menu}>
       <section className='company-utility-bar' aria-label='Workspace utilities'>
-        <div className='company-mobile-brand'><AnimatedEye full/></div><span className='company-breadcrumb'>{route.createType?'Create ticket':label(active)}</span>
+        {(fleetOnly||dailyOnly)&&<div className='company-mobile-brand'><AnimatedEye full/></div>}<span className='company-breadcrumb'>{route.createType?'Create ticket':label(active)}</span>
         {(fleetOnly||dailyOnly)&&<span className={'company-connection'+(!authorized?' company-connection-pending':'')} role='status'><i aria-hidden='true'/>{authorized?'OPERATIONS CONNECTED':checking?'VERIFYING ACCESS':'ACCESS UNAVAILABLE'}</span>}
         {(fleetOnly||dailyOnly)&&<button type='button' className='operations-open-menu' aria-label='More' aria-expanded={menu} onClick={openMenu}>Menu <span aria-hidden='true'>☰</span></button>}
       </section>

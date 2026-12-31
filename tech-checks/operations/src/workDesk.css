@@ -39,5 +39,5 @@
 
 /* Robot intro look (23 Dec 2026): the main buttons are the chrome COS button and the picked tab is black steel with the red glow edge.
    COS red is never a filled button here, so it cannot be read as Down. Looks only. */
-html:not([data-theme='light']) #root#root .operations-shell .wd .wd-gold:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420))!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:1px solid rgba(238,231,211,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html:not([data-theme='light']) #root#root .operations-shell .wd .wd-gold:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:1px solid rgba(238,231,211,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
 html:not([data-theme='light']) #root#root .operations-shell .wd .wd-tabs button[aria-pressed=true]{background:linear-gradient(160deg,rgba(227,38,45,.16),rgba(227,38,45,.03)),#060606!important;color:#fff!important;border:1px solid rgba(227,38,45,.75)!important;box-shadow:0 0 18px -6px rgba(227,38,45,.7),inset 0 1px 0 rgba(255,255,255,.08)!important}

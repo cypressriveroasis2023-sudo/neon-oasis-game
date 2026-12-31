@@ -57,16 +57,18 @@ export function togglePin(pins: string[], key: string): {pins: string[]; note: s
 }
 
 /** What this sign-in may see: a screen it may not open, or the tracker and power where it has none, is left out. */
-export type TrayMay = {canOpen: (workspace: string) => boolean; tracker: boolean; power: boolean};
-export function mayUse(tool: TrayTool, may: TrayMay): boolean {
+export type TrayMay = {tracker: boolean; power: boolean};
+/** As the Owner's menus were before the tray: every tool was listed in More (the Unit Tracker only where the sign-in has it),
+ * and Victron Power was on the bar only for a sign-in that may read Victron. Each page still decides what it shows. */
+export function mayUse(tool: TrayTool, may: TrayMay, asTab = false): boolean {
   if (tool.action) return true;
   if (tool.key === 'Unit Tracker' && !may.tracker) return false;
-  if (tool.key === 'Victron VRM' && !may.power) return false;
-  return may.canOpen(tool.key);
+  if (tool.key === 'Victron VRM' && asTab && !may.power) return false;
+  return true;
 }
 /** The tabs in the tray, in the person's order. The screen they are on is added at the end when it is not pinned, so they always see where they are. */
 export function trayTabs(pins: string[], may: TrayMay, active: string): (TrayTool & {here: boolean; pinned: boolean})[] {
-  const tabs = pins.map(trayTool).filter((x): x is TrayTool => !!x && mayUse(x, may)).map(x => ({...x, here: x.key === active, pinned: true}));
+  const tabs = pins.map(trayTool).filter((x): x is TrayTool => !!x && mayUse(x, may, true)).map(x => ({...x, here: x.key === active, pinned: true}));
   const on = trayTool(active);
   if (on && !on.action && !tabs.some(x => x.key === active)) tabs.push({...on, here: true, pinned: false});
   return tabs;

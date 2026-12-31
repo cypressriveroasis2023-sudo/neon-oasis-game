@@ -42,7 +42,7 @@ export const COS_BOARD_THEME_CSS = `
 .eyebrow{color:var(--cos-lux);letter-spacing:.16em;text-transform:uppercase;font-size:11px}
 h1{letter-spacing:-.005em}
 .asof{background:#060606;border-bottom:1px solid var(--cos-lux-faint)}
-.refresh,.fixbtn,.trbtn.go,.tool.t-tr{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)}
+.refresh,.fixbtn,.trbtn.go,.tool.t-tr{background:var(--cos-gold-button) #d4af37;color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)}
 .fixbtn.alt,.close,.lk,.segb,.pdone{background:transparent;border:1px solid var(--cos-lux-soft);box-shadow:none;color:var(--cos-ink)}
 a.lk,button.mgitem{color:var(--cos-lux-strong)}
 .tab{border-color:var(--cos-lux-faint);color:var(--cos-mute)}
@@ -94,7 +94,7 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 #cosb:not(.tv) #kpi .field-total strong{color:var(--cos-ink)}
 #cosb:not(.tv) #kpi .field-total small{color:var(--cos-mute)}
 /* The unit card's main action is the COS gold button, and "What's going on" is a COS card. */
-#cosb:not(.tv) #panel .tool.t-ck:not(:disabled){background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)}
+#cosb:not(.tv) #panel .tool.t-ck:not(:disabled){background:var(--cos-gold-button) #d4af37;color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)}
 #cosb:not(.tv) #panel .tool.t-ck:not(:disabled) *{color:var(--cos-gold-button-ink)}
 #cosb:not(.tv) #panel .box.diag{background:var(--cos-card);border-color:var(--cos-lux-faint)}
 #cosb:not(.tv) #panel .box.diag h3{color:var(--cos-lux)}
@@ -130,7 +130,7 @@ a.lk,button.mgitem{color:var(--cos-lux-strong)}
 #cosb #panel .cam div span.camaddr b{display:inline;font-size:15px}
 #cosb #panel .cam{align-items:flex-start;padding:12px 0}
 /* While a live check runs, Check this unit now stays the COS gold button, a little dimmed. */
-#cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"]{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;opacity:.85}
+#cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"]{background:var(--cos-gold-button) #d4af37;color:var(--cos-gold-button-ink);border:0;opacity:.85}
 #cosb:not(.tv) #panel .tool.t-ck[aria-busy="true"] *{color:var(--cos-gold-button-ink)}
 /* Phone (James, 3 Dec, fix list item 5): the four equipment counts share one short row, so the down list comes up
    sooner. The four camera tiles stay big. Desk and mid widths are untouched (they carry .wide or .mid). */

@@ -1,12 +1,12 @@
 // The COS tray: the Owner's tabs across the top, on the computer and the phone, with every other tool one tap away
 // under All tools (James Martin, 31 Dec 2026: "i would like my tabs to be in a tray at the top so i dont hsve to go to
-// more"). Presentation only: App keeps the routes and who may open what; this asks it through canOpen and navigate.
+// more"). Presentation only: App keeps the routes and who may open what; this only calls navigate.
+import AnimatedEye from './AnimatedEye';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import './cosRedGold.css';
 import {HOME, lastHomeCount, onHomeCount, readPins, savePins, togglePin, trayGroups, trayTabs, type TrayIcon, type TrayMay, type TrayTool} from './cosTray';
 import {openWatchfulSetup} from './watchfulSetupDoor';
 import {openLoadTiming} from './loadTiming';
-import {canOpenWorkspace} from './cosCapabilities';
 
 const PATHS: Record<TrayIcon, string> = {
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
@@ -39,10 +39,10 @@ export function TrayGlyph({name}: {name: TrayIcon}) {
 }
 const GRID = 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z';
 
-type Props = Omit<TrayMay, 'canOpen'> & {/** The signed-in session; the tray asks the app's own rule whether it may open a screen. */ session: unknown; active: string; navigate: (workspace: string) => void; onVision: () => void; onSignOut: () => void;
+type Props = TrayMay & {active: string; navigate: (workspace: string) => void; onVision: () => void; onSignOut: () => void;
   /** 'ok' = signed in and connected, 'wait' = still checking, 'no' = no access. */ link: 'ok' | 'wait' | 'no'; name?: string | null};
 
-export default function CosTray({active, navigate, session, tracker, power, onVision, onSignOut, link, name}: Props) {
+export default function CosTray({active, navigate, tracker, power, onVision, onSignOut, link, name}: Props) {
   const [pins, setPins] = useState<string[]>(() => readPins());
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -57,7 +57,14 @@ export default function CosTray({active, navigate, session, tracker, power, onVi
     root.style.setProperty('--cos-wordmark', 'url("' + new URL('./resources/cos-wordmark.webp', document.baseURI).href + '")');
     return () => { delete root.dataset.cosTray; root.style.removeProperty('--cos-wordmark'); };
   }, []);
-  const may = useMemo<TrayMay>(() => ({canOpen: workspace => canOpenWorkspace(session, workspace), tracker, power}), [session, tracker, power]);
+  const may = useMemo<TrayMay>(() => ({tracker, power}), [tracker, power]);
+  // Phone or desk, by the same 700px line the rest of the shell uses.
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width:700px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width:700px)'), on = () => setNarrow(query.matches);
+    query.addEventListener('change', on); on();
+    return () => query.removeEventListener('change', on);
+  }, []);
   const tabs = trayTabs(pins, may, active);
   const groups = trayGroups(may, query);
 
@@ -89,6 +96,8 @@ export default function CosTray({active, navigate, session, tracker, power, onVi
 
   return <>
     <header className={'cos-tray' + (open ? ' cos-tray-open' : '')}>
+      {/* The moving Cameras Onsite logo, under the class the phone and the desk each knew it by. */}
+      <div className={(narrow ? 'company-mobile-brand' : 'company-brand') + ' cos-tray-brand'}><AnimatedEye full/></div>
       <nav className='cos-tray-tabs' aria-label='COS tray' ref={strip as never}>
         {tabs.map(tab => <button type='button' key={tab.key} className={'cos-tray-tab' + (tab.here ? ' cos-tray-here' : '') + (tab.pinned ? '' : ' cos-tray-visiting')}
           aria-current={tab.here ? 'page' : undefined} data-tray={tab.key} onClick={() => go(tab)}>

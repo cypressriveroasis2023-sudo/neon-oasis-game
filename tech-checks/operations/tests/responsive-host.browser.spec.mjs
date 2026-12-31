@@ -114,22 +114,21 @@ async function responsiveLayout(page, frame) {
   await expect(frame.getByText('OPERATIONS CONNECTED', { exact:true })).toBeAttached();
   await fillsViewport(page);
   await expectApprovedAreas(frame);
-  const size = await frame.locator('.company-utility-bar').evaluate(header => {
-    const main=header.parentElement, style=getComputedStyle(main);
+  // 31 Dec 2026: the Owner's menu is the tray across the top at every width. The page under it has the whole width, the
+  // tray spans it, and the tray's last button (Ask Vision) is inside the screen.
+  const size = await frame.locator('.cos-tray').evaluate(header => {
+    const main=document.querySelector('.owner-it-main'), style=getComputedStyle(main);
     return {width:innerWidth,content:document.documentElement.scrollWidth,
       main:main.getBoundingClientRect().toJSON(),header:header.getBoundingClientRect().toJSON(),
       padding:parseFloat(style.paddingLeft)+parseFloat(style.paddingRight),
-      menu:main.parentElement.querySelector(innerWidth>700?'.operations-area-nav button:last-child':'.operations-bottom-nav button:last-child').getBoundingClientRect().toJSON()};
+      menu:header.querySelector('.cos-tray-vision').getBoundingClientRect().toJSON()};
   });
   expect(size.content).toBeLessThanOrEqual(size.width);
-  expect(size.main.width).toBeCloseTo(size.width-(size.width>700?184:0),0);
+  expect(size.main.width).toBeCloseTo(size.width,0);
   expect(size.header.width).toBeCloseTo(size.main.width,0);
-  if(size.width>700){
-    expect(size.menu.left).toBeGreaterThanOrEqual(0);
-    expect(size.menu.right).toBeLessThanOrEqual(size.main.left);
-  }else{
-    await expect(frame.getByRole('navigation',{name:'Mobile Operations navigation'}).getByRole('button',{name:'More',exact:true})).toBeVisible();
-  }
+  expect(size.menu.left).toBeGreaterThanOrEqual(0);
+  expect(size.menu.right).toBeLessThanOrEqual(size.width);
+  await expect(frame.getByRole('button',{name:'All tools',exact:true})).toBeVisible();
   await expect(frame.getByRole('button',{name:/Use (classic|Vision) layout/i})).toHaveCount(0);
 }
 
@@ -140,10 +139,13 @@ test('the same app link gives the embedded Operations app the full device viewpo
     await expect(frame.getByRole('navigation', { name:'Vision main sections' })).toHaveCount(0);
     await fillsViewport(page);
     const desktop = page.viewportSize().width > 700;
-    const sidebar = frame.getByRole('complementary', { name:'Operations navigation' });
-    const mobileNav = frame.getByRole('navigation', { name:'Mobile Operations navigation' });
-    if (desktop) { await expect(sidebar).toBeVisible(); await expect(mobileNav).toBeHidden(); }
-    else { await expect(sidebar).toBeHidden(); await expect(mobileNav).toBeVisible(); }
+    // 31 Dec 2026: the Owner's menu is the tray across the top at every width; the side menu and phone bar stand down.
+    const tray = frame.getByRole('navigation', { name:'COS tray', exact:true });
+    await expect(tray).toBeVisible();
+    await expect(frame.locator('.operations-sidebar')).toBeHidden();
+    await expect(frame.getByRole('navigation', { name:'Mobile Operations navigation' })).toBeHidden();
+    const box = await frame.locator('.cos-tray').boundingBox();
+    expect(box.width).toBeCloseTo(page.viewportSize().width, 0); void desktop;
   };
   await standardLayout();
   await page.screenshot({ path:testInfo.outputPath('actual-parent.png'), fullPage:true });
@@ -206,7 +208,7 @@ test('approved Today workspace uses the available screen width at normal browser
   await expect(frame.locator('.owner-command-home')).toHaveAttribute('aria-busy','false');
   const layout=await frame.locator('.workspace-overview').evaluate(today=>({
     zoom:visualViewport.scale, today:today.getBoundingClientRect().toJSON(),
-    header:document.querySelector('.company-utility-bar').getBoundingClientRect().toJSON(),
+    header:document.querySelector('.cos-tray').getBoundingClientRect().toJSON(), // 31 Dec 2026: the tray spans the page as the old top bar did
     gutters:parseFloat(getComputedStyle(today.closest('main')).paddingLeft)+parseFloat(getComputedStyle(today.closest('main')).paddingRight),
     work:today.querySelector('.workspace-work').getBoundingClientRect().toJSON(),
     inventory:document.querySelector('.cos-inventory-overview').getBoundingClientRect().toJSON()

@@ -231,11 +231,13 @@ test('Refresh on the board reads the camera feed again and Fleet follows', async
   await expect(readout(app)).toHaveText(['2', '1', '1']);
   await expect.poll(() => toastText(host)).toContain('New reading: Star4Live');
   // The message sits above COS's bottom bar, never on top of it.
-  const bar = await app.locator('.operations-bottom-nav').boundingBox();
-  expect(bar.height).toBeGreaterThan(40);
+  // 31 Dec 2026: the Owner has no bar across the bottom any more (the tray is across the top), so the message only has to
+  // be inside the screen. A shell that still shows the bar keeps the old rule.
+  const bar = await app.locator('.operations-bottom-nav:visible').count() ? await app.locator('.operations-bottom-nav').boundingBox() : null;
+  if (bar) expect(bar.height).toBeGreaterThan(40);
   const said = await inBoard(host, root => { const box = root.getElementById('toast').getBoundingClientRect(); return {shown: root.getElementById('toast').classList.contains('show'), bottom: box.bottom}; });
   expect(said.shown).toBe(true);
-  expect(said.bottom).toBeLessThanOrEqual(bar.y - 8);
+  expect(said.bottom).toBeLessThanOrEqual(bar ? bar.y - 8 : page.viewportSize().height - 8);
   // Asked again before Star4Live has been read again, it says so. It does not call the same reading new.
   await inBoard(host, root => root.getElementById('refresh').click());
   await expect.poll(() => toastText(host)).toMatch(/^No newer Star4Live reading yet\. Last read .+\.$/);

@@ -47,7 +47,7 @@
 #root#root .operations-shell .manager-need-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #root#root .operations-shell .manager-need-units button{display:block;width:100%;min-height:52px;padding:10px 12px;border:1px solid rgba(251,79,99,.45) !important;border-radius:12px;background:#0c0c0b !important;box-shadow:none !important;color:#fff !important;text-align:left}
 #root#root .operations-shell .manager-need-units b{display:block;font-size:1rem;color:#fff !important}#root#root .operations-shell .manager-need-units span{display:block;font-size:.85rem;line-height:1.35;font-weight:500;color:#d6d2c9 !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#root#root .operations-shell .manager-need .manager-need-go{width:100%;min-height:50px;border:0 !important;border-radius:12px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420) !important;color:#0a0a0a !important;font:800 1.05rem/1.2 system-ui,Arial,sans-serif;text-transform:none}
+#root#root .operations-shell .manager-need .manager-need-go{width:100%;min-height:50px;border:0 !important;border-radius:12px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420) #d4af37 !important;color:#0a0a0a !important;font:800 1.05rem/1.2 system-ui,Arial,sans-serif;text-transform:none}
 /* The heading takes focus by itself so a reader starts there; it is not something to press, so it draws no box. */
 #root#root .operations-shell .manager-phone h2[tabindex="-1"]:focus{outline:none !important}
 

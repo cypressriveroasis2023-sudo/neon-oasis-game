@@ -1,6 +1,6 @@
 /* New install (23 Dec 2026). Uses the Owner report's shell (.ord*); these are the parts it adds. */
 .nid-pick{flex:0 0 auto;min-height:48px;border-radius:12px;padding:0 20px;font-weight:700;font-size:16px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box;
-  background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(238,231,211,.5)}
+  background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37;color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(238,231,211,.5)}
 .nid-pick:focus-within{outline:2px solid #fff;outline-offset:2px}
 .nid-pick input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .nid-extra{border-top-color:var(--or-edge)}
@@ -29,6 +29,6 @@ html:not([data-theme='light']) #root#root .operations-shell .ord.nid textarea{fo
 html:not([data-theme='light']) #root#root .operations-shell .ord.nid textarea::placeholder,
 html:not([data-theme='light']) #root#root .operations-shell .ord.nid input::placeholder{color:#b5ae9d!important;opacity:1}
 html:not([data-theme='light']) #root#root .operations-shell .ord .nid-go:not(:disabled),
-html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
 /* The file button is a label, so the small-label lettering reached it. */
 html:not([data-theme='light']) #root#root .operations-shell .ord .nid-pick{font-family:inherit!important;letter-spacing:normal!important;text-transform:none!important}

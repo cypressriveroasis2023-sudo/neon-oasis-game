@@ -29,7 +29,7 @@
 .sid-acts button,.sid-more,.sid-copy{min-height:46px;border-radius:12px;padding:0 18px;font-weight:600;font-size:15px}
 .sid-acts button{flex:1 1 130px}
 .sid-acts button:disabled{opacity:.55;cursor:default}
-.sid-open{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(238,231,211,.5)}
+.sid-open{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37;color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(238,231,211,.5)}
 .sid-more{align-self:flex-start;margin-top:4px}
 .sid-how{border-top-color:var(--or-edge)}
 .sid-how ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--or-mute);font-size:14px;line-height:1.45}
@@ -41,5 +41,5 @@
   .sid-acts button{flex:0 0 auto}
 }
 /* COS look (dark blue, red and white): Open unit is the blue COS button; red is never a filled button. */
-html:not([data-theme='light']) #root#root .operations-shell .ord .sid-open:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .sid-open:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .sid-price input{border:0!important;box-shadow:none!important;outline:0!important;background:transparent!important;border-radius:0!important}

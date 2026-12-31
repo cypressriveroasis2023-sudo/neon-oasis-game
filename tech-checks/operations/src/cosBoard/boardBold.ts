@@ -364,7 +364,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb #panel :is(#cameraRows,#cardPorts) .lk{display:flex;align-items:center;justify-content:center;min-height:44px;
   border-radius:11px;font-size:14px!important;font-weight:750;text-decoration:none;text-align:center;line-height:1.2}
 #cosb #panel :is(#cameraRows,#cardPorts) a.lk{background:#3a3425;border:1px solid #6a5f44;color:#f4f0e2;gap:7px;padding:9px 7px!important}
-#cosb #panel #cameraRows .camlinks a[href^="https:"]{color:#17140e;background:var(--cos-gold-button);border-color:#d4b472}
+#cosb #panel #cameraRows .camlinks a[href^="https:"]{color:#17140e;background:var(--cos-gold-button) #d4af37;border-color:#d4b472}
 #cosb #cameraRows .camlinks a.lk::after{content:"";width:16px;height:16px;background:currentColor;mask:${MASK('apps')} center/contain no-repeat;margin:0}
 #cosb #panel :is(#cameraRows,#cardPorts) :is(.lk,summary):focus-visible{outline:3px solid #fff;outline-offset:2px}
 #cosb #panel :is(#cameraRows,#cardPorts) .lk:hover{filter:brightness(1.16)}
@@ -532,7 +532,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 .sdunit .sdhead b{font-size:18px;font-weight:900;letter-spacing:-.01em}
 .sdunit.sd-red{--v:#ff5d63;border-color:rgba(255,93,99,.45)}.sdunit.sd-amber{--v:#ffb52e;border-color:rgba(255,181,46,.35)}
 .sdunit.sd-green{--v:#3fd27f}.sdunit.sd-grey{--v:#7a8496}.sdunit.sd-offline{--v:#ff7a3d}.sdunit.sd-login{--v:#eee7d3}
-.sdunit .sdopen{border:0;background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420));color:var(--cos-gold-button-ink,#fff);font-weight:850;padding:8px 14px}
+.sdunit .sdopen{border:0;background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37;color:var(--cos-gold-button-ink,#fff);font-weight:850;padding:8px 14px}
 .sdcam{grid-template-columns:auto minmax(0,1fr);gap:12px;padding:12px 16px;border-top:1px solid rgba(255,255,255,.06);align-items:center}
 .sdring{--p:0;--v:#7a8496;position:relative;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;
   background:conic-gradient(var(--v) calc(var(--p)*1%),rgba(255,255,255,.08) 0)}
@@ -671,7 +671,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #viewPunch .frow{max-width:240px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #viewPunch :is(.fgo,.fopen,.pdone){display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:0;
   font-size:14px;border-radius:12px;padding:10px 14px;font-weight:750;white-space:normal;text-align:center;text-decoration:none;cursor:pointer}
-#viewPunch .fgo{background:var(--cos-gold-button);color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 15px -11px var(--cos-lux)}
+#viewPunch .fgo{background:var(--cos-gold-button) #d4af37;color:var(--cos-gold-button-ink);border:0;box-shadow:0 6px 15px -11px var(--cos-lux)}
 #viewPunch .frow .fgo{flex-basis:100%}
 #viewPunch :is(.fopen,.pdone){background:#11110f;border:1px solid var(--cos-lux-soft);color:var(--cos-ink)}
 #viewPunch .frow .fopen{flex:1 1 auto}
