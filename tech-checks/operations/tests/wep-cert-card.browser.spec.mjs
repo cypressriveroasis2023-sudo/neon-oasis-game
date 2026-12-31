@@ -100,3 +100,28 @@ test('a set-up Sniper shows the recorder picture and counts the recorder as proo
   expect(calls.filter(c => c.op === 'snapshot').map(c => c.camera)).toEqual(['Cam1', 'Cam2']);
   expect(state.errors).toEqual([]);
 });
+
+test('COS\'s scheduled recorder check marks the row verified without opening the card', async ({page}) => {
+  const calls = [];
+  const installRoutes = pg => pg.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
+    const b = route.request().postDataJSON(); calls.push(b);
+    if (b.action === 'wep_health') return route.fulfill({status: 200, headers: cors, json: {ok: true, units: [
+      {unit: 'SNIPER 193', at: new Date().toISOString(), ok: true, total: 2, up: 2, recording: 2, recorder: 'GOOD', error: null}]}});
+    return route.fulfill({status: 403, headers: cors, json: {error: 'fixture'}});
+  });
+  const {app, state} = await mountFleet(page, false, {cameraStatus: report, installRoutes});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const rowText = () => inBoard(host, root => {
+    for (const kind of ['up', 'issues', 'unknown', 'down']) {
+      root.querySelector('#tiles .t-' + kind)?.click();
+      const row = [...root.querySelectorAll('#list .row')].find(item => /Sniper 193/i.test(item.querySelector('.name')?.textContent || ''));
+      if (row) return row.textContent;
+    }
+    return '';
+  });
+  await expect.poll(rowText).toMatch(/recorder verified/i);
+  expect(calls.some(c => c.action === 'wep' && c.op === 'cameras')).toBe(false);
+  expect(state.errors).toEqual([]);
+});

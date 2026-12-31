@@ -30,7 +30,7 @@ import {captureSettingsFrame, readWall, readNvrs, snapWall, snapNvr, snapAvig, r
 import {readCamSettings, saveCamSetting} from './cameraSettings';
 import {lastWatchful, linkOptions, linkSet, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {readUnitHoliday} from './unitHoliday';
-import {wepCameras, wepEvents, wepMedia, wepCertInfo, wepCertSign, wepCertCheck} from './avigilonWep';
+import {wepCameras, wepEvents, wepMedia, wepCertInfo, wepCertSign, wepCertCheck, wepHealth} from './avigilonWep';
 import {readUnitUpdown} from './unitUpdown';
 import {checkFirmware, enqueueFirmware, firmwareJobs, firmwareHistory} from './cameraFirmware';
 import {detectStill, loadDetector} from './footageDetect';
@@ -486,7 +486,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Recorder video through the Avigilon Web Endpoint (James, 30 Dec 2026: "A", Sniper 166 first). Owner and IT; read only.
       wep: {cameras: (unit: string) => wepCameras(unit), events: (unit: string) => wepEvents(unit),
         media: (unit: string, op: 'snapshot' | 'live' | 'clip', camera: string, extra?: {at?: string; seconds?: number}) => wepMedia(unit, op, camera, extra),
-        certInfo: (unit: string) => wepCertInfo(unit), certSign: (unit: string, csr: string) => wepCertSign(unit, csr), certCheck: (unit: string) => wepCertCheck(unit)},
+        certInfo: (unit: string) => wepCertInfo(unit), certSign: (unit: string, csr: string) => wepCertSign(unit, csr), certCheck: (unit: string) => wepCertCheck(unit), health: () => wepHealth()},
       match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit), linkOptions: (unit: string) => linkOptions(unit), linkSet: (unit: string, id: string | null) => linkSet(unit, id)},
       // Confirm once. The server owns the batch even when this component is unmounted.
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},

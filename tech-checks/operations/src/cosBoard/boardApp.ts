@@ -3396,7 +3396,7 @@ function drawPanel(){
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push([u.s==="a"?"Last endpoint contact":"Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
-  if(u.s==="a"){ const wp=WEP?.proof(v.k); kv.push(["Video verification", wp ? wp.up+" of "+wp.total+" cameras connected on the recorder"+(wp.rec ? ", recording now" : "") : "Not verified camera by camera"]); }
+  if(u.s==="a"){ const wp=WEP?.proof(v.k), wh=wp?null:wepHealthFor(v.k); kv.push(["Video verification", wp ? wp.up+" of "+wp.total+" cameras connected on the recorder"+(wp.rec ? ", recording now" : "") : wh && wh.ok ? wh.up+" of "+wh.total+" cameras connected, "+wh.recording+" recording (COS recorder check, "+new Date(wh.at).toLocaleTimeString("en-US",{timeZone:"America/Chicago",hour:"numeric",minute:"2-digit"})+")" : wh && wh.error ? "Recorder check: "+wh.error : "Not verified camera by camera"]); }
   if((v.fs==="down" || v.fs==="issues") && u.lr) kv.push([u.s==="a"?"Latest failed endpoint check":"Last reading", offlineReadingLine(u.lr).replace(/^Last reading \(offline\) /,"Offline · ")]);
   if(v.ip) kv.push(["IP", ipCard(v.ip)+(v.hand.ip?" (typed by hand)":"")]);
   const mm = S.mh ? (S.rec && S.rec.match[v.id]) : undefined;
@@ -3565,7 +3565,19 @@ function keepPlace(P){
   };
 }
 /* Every camera connected and recording on the unit's recorder, read over its COS certificate this session (Recorder video). */
-function recorderVerified(v){ try{ const p=WEP ? WEP.proof(v.k) : null; return !!(p && p.total>0 && p.up===p.total && p.rec); }catch(_){ return false; } }
+/* Recorder check on a schedule (James, 31 Dec 2026: "yes"): what COS's own recorder check last found, by unit, so the list can
+   say "recorder verified" without the card being opened. A reading over 40 minutes old counts for nothing. */
+const WEPH={map:new Map(),at:0};
+const wephKey=k=>String(k||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+async function loadWepHealth(){
+  if(!hooks?.wep?.health) return;
+  const rows=await hooks.wep.health().catch(()=>[]);
+  WEPH.map=new Map(rows.map(r=>[wephKey(r.unit),r])); WEPH.at=Date.now();
+  if(rows.length) render();
+}
+function wepHealthFor(k){ const r=WEPH.map.get(wephKey(k)); return r && Date.now()-Date.parse(r.at)<40*60000 ? r : null; }
+function recorderVerified(v){ try{ const p=WEP ? WEP.proof(v.k) : null; if(p) return !!(p.total>0 && p.up===p.total && p.rec);
+  const r=wepHealthFor(v.k); return !!(r && r.ok && r.total>0 && r.up===r.total && r.recording===r.total); }catch(_){ return false; } }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
 /* A hand fix as it reads on a card: an IP by its last part only, and Shop or Field in plain words. */
 const handValue = x => x.f==="ip" ? String(x.b||"") : x.f==="place" ? (x.b==="SHOP" ? "Shop" : x.b==="FIELD" ? "Field" : x.b) : x.b;
@@ -5291,6 +5303,7 @@ cleanups.push(()=>clearInterval(fixTick));
 const rtrTick=setInterval(()=>{ void loadRouters(); void loadSpeakers(); }, 15*60000);
 cleanups.push(()=>clearInterval(rtrTick));
 void loadDown(); void loadSd(); void loadWall(); void loadFoot(); void loadMotion();
+void loadWepHealth(); setInterval(()=>{ if(!document.hidden) void loadWepHealth(); },5*60000);
 // Read the saved wall only. Opening a unit card controls its separate, single-camera timer.
 // Every 2 minutes (was 15: with the cameras' own 15-minute rotation a card could show a picture half an hour old
 // while a newer one was already saved; James, 24 Dec 2026). This reads COS's saved list, never a camera.
