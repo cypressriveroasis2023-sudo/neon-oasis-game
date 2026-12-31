@@ -25,6 +25,9 @@
 // Callers: COS Owner and IT on their own sign-in (the card), or the camera cron secret (lab tests).
 // Writes work on every unit unless MATCH_WATCHFUL_LIVE is "off" (then only the lab unit(s) below). Reads work everywhere.
 // Actions: preview {unit} | apply {unit} | undo {run_id} | last {unit} | holiday {unit} (read only: the unit card's Holiday schedule)
+// Recorder units (31 Dec 2026, James: "works with all the cameras on an nvr ... or one at a time on the recorder"): a unit
+// whose only cameras sit behind an ALI-NR / ALI-HR recorder is matched channel by channel in recorder.ts; preview and apply
+// take an optional {channel} to do one camera of the recorder.
 // Holidays (James, 24 Dec 2026): a camera on its holiday 24-hour plan, or any camera of a unit whose holiday window is
 // running, is left alone by preview, apply and undo (holiday.ts holdFor). The Watchful link is read from every holiday
 // list that is not cancelled (holiday.ts pickLink); one list per unit was required before, and the copied lists stopped it.
@@ -35,6 +38,7 @@ import { CAM_PORTS, get, login, LOGIN } from './camera.ts';
 import { readSite, signIn } from './watchful.ts';
 import * as M from './match.ts';
 import * as HOL from './holiday.ts';
+import * as REC from './recorder.ts';
 import {reconcileSite,BAD_OUTCOMES} from "../holiday-cal/coverage.ts";
 
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '';
@@ -371,6 +375,28 @@ Deno.serve(async request => {
     return { id: saved.id, device_name: saved.camera, restore_pages: saved.pages,
       restore_blocked: reason + ' Its saved original has not been verified restored. Confirm its identity and placement before retrying Undo.' };
   });
+  // ---------- recorder units: every camera behind the recorder, one channel at a time (recorder.ts)
+  const recorders = (devs ?? []).filter((c: any) => REC.isRecorder(c.device_model) && c.activation_state !== 'deactivated');
+  const recUndo = action === 'undo' && undoTargets.length > 0 && undoTargets.every(c => REC.splitId(c.id) !== null);
+  if ((action !== 'undo' && !eligible.length && recorders.length) || recUndo) {
+    let channel: number | null = null;
+    if (body.channel !== undefined && body.channel !== null && action !== 'undo') {
+      channel = Number(body.channel);
+      if (!Number.isInteger(channel) || channel < 1 || channel > 32) return reply({ error: 'Pick a valid recorder camera.' }, 400);
+    }
+    const out: any = await REC.runRecorder({ db, action: action as any, unit, armed: armed!, site: site ? { id: site.id, name: site.name } : null, who: { id: who.id, email: who.email },
+      recorders: action === 'undo' ? (devs ?? []).filter((c: any) => REC.isRecorder(c.device_model)) : recorders, channel, undoRun, hol, timeLeft,
+      siteStill: async () => !!body.watchful_project_id || (await linkedProject()).id === site?.id, now: () => Date.now(), mayWrite, linkNote, watchfulCheckedAt },
+      { login, get, put, fetch, ports: CAM_PORTS, pause });
+    if (out.error) return reply({ error: out.error, ...(out.retry ? { retry: true } : {}) }, out.status ?? 409);
+    const results = out.reply.results as any[];
+    if (action === 'undo' && undoTargets.every(t => results.find(r => Number(r.id) === t.id)?.restore_complete === true))
+      await db.rpc('cos_match_watchful_undone_v1', { p_id: undoRun.id, p_by: who.email, p_summary: results.map(r => ({ id: r.id, camera: r.camera, result: r.result, pages: Object.fromEntries(Object.entries(r.pages ?? {}).map(([k, v]: any) => [k, v.result])) })) });
+    return reply({ ok: true, action, unit, live: mayWrite, recorder: true, run_id: out.reply.run?.id ?? undoRun?.id ?? null, checked_at: new Date().toISOString(),
+      watchful_checked_at: watchfulCheckedAt, compare_refreshed: false, start_over: action !== 'preview' && results.some(r => r.again === true),
+      compare_note: 'Cameras behind a recorder are not in the saved Schedule vs Watchful comparison yet. This live read is the check.',
+      site: site ? { name: site.name, week: M.weekLines(armed!) } : null, cameras: results, holiday: hol, link_note: linkNote });
+  }
   if (!cams.length) return reply({ error: 'COS has no Alibi cameras on ' + unit + '.' }, 409);
   if (cams.length > 6) return reply({ error: 'This unit has more than six cameras. Review them in smaller groups before applying schedules; nothing was changed.' }, 409);
   let c0: any = null, passwords: string[] = [];

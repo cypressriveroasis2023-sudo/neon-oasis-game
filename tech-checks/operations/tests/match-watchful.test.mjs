@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {matchWatchful, previewWatchful, undoWatchful, lastWatchful, parseRun, linkOptions, linkSet} from '../src/matchWatchful.ts';
+import {matchWatchful, matchWatchfulChannel, previewWatchful, undoWatchful, lastWatchful, parseRun, linkOptions, linkSet} from '../src/matchWatchful.ts';
 import {mwWord, mwLines, mwSummary, mwCanUndo, mwStartOver} from '../src/cosBoard/boardMatch.ts';
 import {flipAct} from '../src/cosBoard/boardCamSet.ts';
 
@@ -228,4 +228,20 @@ test('the card asks for the Watchful sites and saves the one picked', async () =
   assert.equal(s.data.link.source, 'hand');
   const refused = await linkSet('X', 'bad', answer(400, {error: 'Pick a Watchful site from the list.'}), 't');
   assert.equal(refused.ok, false);
+});
+
+test('a recorder unit: one camera at a time, and its light and sound are shown but never claimed', async () => {
+  let sent = null;
+  const recRun = {...applied, recorder: true, cameras: [
+    {id: 1023501, camera: 'Spotter 283HD · camera 1', result: 'matched', recorder: {id: 235, channel: 1},
+      pages: {intrusion: {label: 'Intrusion schedule', result: 'matched'}, outputs: {label: 'Lights and sound schedule', result: 'recorder_left', note: 'The recorder shows sound warning settings for this camera. Match Watchful reads them but does not change them on a recorder yet.'}}}]};
+  const r = await matchWatchfulChannel('SPOTTER 283', 1, async (url, init) => { sent = JSON.parse(init.body); return {status: 200, json: async () => recRun}; }, 't');
+  assert.deepEqual(sent, {action: 'apply', unit: 'SPOTTER 283', channel: 1, enable_supported_warnings: true});
+  assert.equal(r.ok, true); assert.equal(r.data.recorder, true);
+  assert.deepEqual(r.data.cameras[0].recorder, {id: 235, channel: 1});
+  assert.deepEqual(mwLines(r.data.cameras[0]).map(x => x.text).slice(0, 2), ['Intrusion schedule: matches Watchful now', 'Warning schedule: left as they are on the recorder']);
+  assert.equal(mwSummary(r.data).text, 'One camera matches Watchful for supported schedules only (Lab site).');
+  const card = read('../src/cosBoard/boardMatch.ts');
+  assert.match(card, /Match this camera only/);
+  assert.match(read('../src/CosBoardLanding.tsx'), /applyChannel: \(unit: string, channel: number\) => matchWatchfulChannel\(unit, channel\)/);
 });

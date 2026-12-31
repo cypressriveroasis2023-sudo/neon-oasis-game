@@ -78,12 +78,12 @@ const meta = {
   clips: ['Sound and light', 'Voice clips on the camera', false, false],
 };
 
-async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = [], holiday = null, unlinked = false} = {}) {
+async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = [], holiday = null, unlinked = false, recorder = false} = {}) {
   const {app, state} = await mountFleet(page, it, {cameraStatus: report, advancingClock: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
   const server = {unlinked, cam: cameraPages(variedAudio), reads: 0, sets: [], writes: 0, mode: 'verified', matchCalls: [], matches: false,
-    sdReads: 0, sdQueue: [], sdCompleted: [], undo: null, lastHistory: null, recent: [], unavailable, checked: false, saveGate: null, holiday};
+    sdReads: 0, sdQueue: [], sdCompleted: [], undo: null, lastHistory: null, recent: [], unavailable, checked: false, saveGate: null, holiday, recorder, recDone: []};
   const reply = (route, json, status = 200) => route.fulfill({status, headers: cors, json});
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({status: 204, headers: cors}) : reply(route, {cameras: [
@@ -138,6 +138,20 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
     }
     if ((body.action === 'apply' || body.action === 'preview') && server.unlinked)
       return reply(route, {error: 'COS does not know which Watchful site this unit is on. Pick it below, once, and COS will remember it.', unlinked: true}, 409);
+    if (server.recorder && (body.action === 'preview' || body.action === 'apply')) {
+      // A recorder unit (31 Dec 2026): cameras behind the recorder, one channel at a time.
+      if (body.action === 'apply') server.recDone.push(...(body.channel ? [body.channel] : [1, 2]));
+      const was = weekdays.map(d => `${d} all day`), goal = weekdays.map(d => `${d} 00:00–06:00, 18:00–24:00`);
+      const cam = ch => { const done = server.recDone.includes(ch);
+        return {id: 1023500 + ch, camera: 'Spotter 002 recorder · camera ' + ch, recorder: {id: 235, channel: ch}, result: done ? 'matched' : 'would_change',
+          checked_at: checkedTime, compare_refreshed: false, pages: {intrusion: {label: 'Intrusion schedule', result: done ? 'matched' : 'would_change', now: done ? goal : was, want: goal},
+            outputs: {label: 'Lights and sound schedule', result: 'recorder_left', note: 'The recorder shows sound warning settings for this camera. Match Watchful reads them but does not change them on a recorder yet.'}}}; };
+      const chans = body.action === 'apply' && body.channel ? [body.channel] : [1, 2];
+      return reply(route, {ok: true, action: body.action, unit: 'SPOTTER 002', live: true, recorder: true, run_id: body.action === 'apply' ? 50 + server.recDone.length : null,
+        checked_at: checkedTime, watchful_checked_at: checkedTime, compare_refreshed: false, start_over: false,
+        compare_note: 'Cameras behind a recorder are not in the saved Schedule vs Watchful comparison yet. This live read is the check.',
+        site: {name: 'Fixture monitoring site', week: goal}, cameras: chans.map(cam)});
+    }
     server.checked = true;
     if (body.action === 'apply' && server.watchfulDown > 0) {
       server.watchfulDown--;
@@ -945,5 +959,25 @@ test('an unlinked unit offers the Watchful site picker and checks after Save', a
   await expect.poll(() => inBoard(host, root => !root.querySelector('#mwLink'))).toBe(true);
   expect(server.matchCalls.some(c => c.action === 'apply')).toBe(false);
   expect(server.writes).toBe(0);
+  expect(state.errors).toEqual([]);
+});
+
+test('a recorder unit: Verify lists each camera behind the recorder, and Match this camera only does just one', async ({page}, info) => {
+  const {host, state, server} = await fixture(page, {recorder: true});
+  await button(host, '#cardMatch', 'Verify now');
+  await expect.poll(() => inBoard(host, root => root.querySelectorAll('#cardMatch .mw-one').length)).toBe(2);
+  expect(await inBoard(host, root => root.querySelector('#mwRecorder')?.textContent)).toContain('one at a time');
+  expect(await inBoard(host, root => root.querySelector('#cardMatch').textContent)).toContain('left as they are on the recorder');
+  await inBoard(host, root => [...root.querySelectorAll('#cardMatch .mw-cam')].find(c => c.textContent.includes('camera 2')).querySelector('.mw-one').click());
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'apply').map(c => c.channel)).toEqual([2]);
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('#cardMatch .mw-cam')].map(c => [c.querySelector('h5').textContent, !!c.querySelector('.mw-one')]))).toEqual([
+    ['Spotter 002 recorder · camera 1Would change', true], ['Spotter 002 recorder · camera 2Intrusion matches Watchful', false]]);
+  expect(await inBoard(host, root => [...root.querySelectorAll('#cardMatch button.mw-go')].map(b => b.textContent.trim()))).toEqual(['Match Watchful']);
+  const overflow = await inBoard(host, root => { const c = root.getElementById('cardMatch'); return c.scrollWidth - c.clientWidth; });
+  expect(overflow).toBeLessThanOrEqual(2);
+  if (info.project.name === 'mobile-390') {
+    await inBoard(host, root => root.getElementById('cardMatch').scrollIntoView({block: 'start'}));
+    await page.screenshot({path: info.outputPath('recorder-match-one-camera.png')});
+  }
   expect(state.errors).toEqual([]);
 });
