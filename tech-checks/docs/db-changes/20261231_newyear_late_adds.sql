@@ -1,0 +1,29 @@
+-- 31 Dec 2026, data only, Tech Check, holiday 'christmas_newyear_2026'. Applied by hand on James's word in chat / voice.
+-- No schema, cron, function or audit change.
+--
+-- 1. SCS Builders Knights Estates (James 3:45 PM CT: "252"; 3:51 PM "252 is at knights as it was swapped out"):
+--    SS HYBRID 252 added Ready with SOLARSPOTTER 048's answer (closed_both_holidays); 048 set Removed, its choice normal.
+-- 2. Weisinger MUD Well 10 and Parkway UD Water Pump 2 (James 3:58 PM CT: "those units need to be 24/7 until the 4th when
+--    the unit disarms at 6am"; "yes" 4:09 PM): own New Year window 2026-12-31T16:30 to 2027-01-04T06:00;
+--    SOLARSPOTTER 029 row PutbackOnly -> Ready; SPOTTER 283 added Ready; both choices closed_both_holidays;
+--    holiday_watchful_schedules row for Parkway copied from app_private.sched_watchful; holiday_form_answers row -1021.
+-- 3. Duke Construction - Rock Creek Phase II (James by voice 4:38 PM CT: yes, 24/7 until Monday 6 AM): own New Year
+--    window 2026-12-31T17:00 to 2027-01-04T06:00; SOLAR SPOTTER 009 and SOLARSPOTTER 010 Ready, closed_both_holidays;
+--    holiday_watchful_schedules copied from sched_watchful; holiday_form_answers row -1022.
+-- 4. For the Watchful sync (job 39) to arm MUD Well 10 and Rock Creek Phase II: a confirmed holiday_watchful_sites binding
+--    (exact Watchful name) and a holiday_form_sends row with status 'sent' and an empty send_to (no email was sent).
+--    The 4:50 PM sync added both New Year entries (and past-dated Christmas entries, harmless).
+-- Results: SS029 4 cameras switched 4:37 PM verified; Spotter 283 and SS009 / SS010 already 24/7 (nothing written).
+--
+-- Rollback (before Jan 4; after it the writers have already put the cameras back):
+-- delete from holiday_form_answers where holiday_label='christmas_newyear_2026' and sheet_row in (-1021,-1022);
+-- delete from holiday_form_sends where holiday_label='christmas_newyear_2026' and site_label in ('Weisinger Inc - Harris Co MUD Well 10','Duke Construction - Rock Creek Phase II');
+-- delete from holiday_watchful_sites where holiday_label='christmas_newyear_2026' and site_label in ('Weisinger Inc - Harris Co MUD Well 10','Duke Construction - Rock Creek Phase II');
+-- delete from holiday_watchful_schedules where holiday_label='christmas_newyear_2026' and site_label in ('Weisinger Inc - Parkway UD Water Pump 2','Duke Construction - Rock Creek Phase II');
+-- delete from holiday_schedule_choices where holiday_label='christmas_newyear_2026' and unit_key in ('SOLARSPOTTER 029','SPOTTER 283','SOLAR SPOTTER 009','SOLARSPOTTER 010','SS HYBRID 252');
+-- delete from holiday_site_units where holiday_label='christmas_newyear_2026' and unit_key in ('SPOTTER 283','SOLAR SPOTTER 009','SOLARSPOTTER 010','SS HYBRID 252');
+-- update holiday_site_units set send_status='PutbackOnly' where holiday_label='christmas_newyear_2026' and unit_key='SOLARSPOTTER 029';
+-- update holiday_site_units set send_status='Ready' where holiday_label='christmas_newyear_2026' and unit_key='SOLARSPOTTER 048';
+-- update holiday_schedule_choices set choice='closed_both_holidays' where holiday_label='christmas_newyear_2026' and unit_key='SOLARSPOTTER 048';
+-- delete from holiday_site_windows where holiday_label='christmas_newyear_2026' and site_label in ('Weisinger Inc - Harris Co MUD Well 10','Weisinger Inc - Parkway UD Water Pump 2','Duke Construction - Rock Creek Phase II');
+-- Then use Put back to normal now (Holiday calendar) for SOLARSPOTTER 029 if it should leave 24 hours early.
