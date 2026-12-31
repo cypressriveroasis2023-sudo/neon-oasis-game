@@ -27,7 +27,7 @@ test('single allocator: manual/auto reservation, tracker confirmation, receipt o
  assert.equal((await reserve(a,'manual',U(1))).error,'disabled');
  assert.equal((await one('select public.cos_po_decide_v1($1,$2,true,$3) r',[a,U(1),''])).r.error,'use_shared_allocator');
  const base=(await one('select next_number n from public.cos_po_counter where one')).n;
- const {day,year,weekday}=await one("select (now() at time zone 'America/Chicago')::date::text day,extract(year from now() at time zone 'America/Chicago')::int year,extract(isodow from now() at time zone 'America/Chicago')::int weekday");
+ const {day,year,weekday}=await one("select (now() at time zone 'America/Chicago')::date::text AS \"day\",extract(year from now() at time zone 'America/Chicago')::int AS \"year\",extract(isodow from now() at time zone 'America/Chicago')::int AS weekday");
  await db.query("update app_private.po_allocator_control_v2 set enabled=true,auto_enabled=true,auto_first_day=$1,auto_last_day=$1,tracker_year=$2,cutover_receipt='fixture',mail_reconciliation_receipt='fixture',budget_reconciliation_receipt='fixture' where one",[day,year]);
  await db.query("insert into app_private.po_issuer_acl_v2 values($1,'owner',true,$1,now()),($2,'accounting',true,$1,now())",[U(1),U(4)]);
  await db.query("insert into app_private.po_staff_v2 values($1,true,false,true,'sms-tech'),($2,true,true,false,null)",[U(2),U(5)]);
