@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {active, attention, CaseError, displayText, labels, readCases, readSites, type Command, type Investigation} from './client';
+import {active, attention, cancellable, CaseError, displayText, labels, readArchived, readCases, readSites, setArchived, type Command, type Investigation} from './client';
 import {CustomerReport, customerCopy, period, when} from './Report';
 import {Evidence, FootageSoFar} from './Evidence';
 import {SaveFile, fileName} from './saveFile';
@@ -50,7 +50,7 @@ function Review({item,save,busy,disabled,note,setNote}:ReviewProps){
     {ready && <><h3>Owner decision</h3>
       <p className="iv-quiet">Approval saves this version privately. Nothing is sent to customers.</p></>}
     {confirm ? <>
-      <p role="status">{confirm==='approve'?'Approve this report with the coverage and gaps shown?':'Stop background work on this case?'}</p>
+      <p role="status">{confirm==='approve'?'Approve this report with the coverage and gaps shown?':pending?'Stop background work on this case?':'Cancel this investigation? It stops here and cannot be resumed. You can still clear it out afterwards.'}</p>
       <div className="iv-row iv-actions">
         <button className="iv-btn" onClick={()=>setAsk(null)}>Go back</button>
         <button className={'iv-btn '+(confirm==='approve'?'primary':'alt')} disabled={disabled}
@@ -69,6 +69,7 @@ function Review({item,save,busy,disabled,note,setNote}:ReviewProps){
       <button className="iv-btn" disabled={disabled || (!text && item.status!=='failed') || text.length>2000}
         onClick={()=>save({action:'revise',id:item.id,revision:item.revision,note:text || 'Retry the same investigation.'})}>
         {ready?'Investigate further':item.status==='failed'?'Try again':'Resume investigation'}</button>
+      {cancellable(item.status) && <button className="iv-btn alt iv-cancel" disabled={disabled} onClick={()=>setAsk({action:'cancel',revision:item.revision})}>Cancel investigation</button>}
     </>}
   </section>;
 }
@@ -151,8 +152,35 @@ function CompiledVideo({url,poster}:{url:string;poster?:string}){
   </section>;
 }
 
-function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>void}){
-  const {item,disabled,past,choose}=props;
+const day=(iso:string)=>new Date(iso).toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',year:'numeric'});
+
+// Clear out (James, 31 Dec 2026): a case leaves the list, COS keeps it in Archived for 90 days,
+// then deletes it and its footage for good. A running case is cancelled first.
+function ClearOut({item,disabled,clear}:{item:Investigation;disabled:boolean;clear:(on:boolean)=>void}){
+  const [ask,setAsk]=useState(false);
+  if(item.archived) return <section className="iv-card iv-clear archived">
+    <h3>In the archive</h3>
+    <p>Cleared out {day(item.archived.at)}. COS deletes this case and its footage for good on <b>{day(item.archived.purgeAfter)}</b>.</p>
+    <button className="iv-btn" disabled={disabled} onClick={()=>clear(false)}>Restore to my cases</button>
+  </section>;
+  if(active(item.status)) return <section className="iv-card iv-clear"><p className="iv-quiet">To clear this case out of your list, cancel it first.</p></section>;
+  return <section className="iv-card iv-clear">
+    {ask ? <>
+      <p role="status">Clear this case out of your list? COS keeps it in Archived for 90 days, then deletes it and its footage for good.</p>
+      <div className="iv-row iv-actions">
+        <button className="iv-btn" onClick={()=>setAsk(false)}>Go back</button>
+        <button className="iv-btn alt" disabled={disabled} onClick={()=>{setAsk(false);clear(true);}}>Clear it out</button>
+      </div>
+    </> : <>
+      <h3>Done with this case?</h3>
+      <p className="iv-quiet">Clearing it out takes it off your list. It stays in Archived for 90 days, where you can open or restore it.</p>
+      <button className="iv-btn" disabled={disabled} onClick={()=>setAsk(true)}>Clear out</button>
+    </>}
+  </section>;
+}
+
+function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>void;clear:(on:boolean)=>void}){
+  const {item,disabled,past,choose,clear}=props;
   const decision=useRef<HTMLDivElement>(null);
   const customer=useRef<HTMLDivElement>(null);
   const evidence=useRef<HTMLDivElement>(null);
@@ -202,6 +230,7 @@ function CaseDetail(props:ReviewProps & {past:boolean;choose:(revision:number)=>
     <Sources item={item}/>
     {showCustomer && <div ref={customer}><CustomerReport item={item}/></div>}
     {!past && item.status==='ready' && <div className="iv-anchor" ref={decision}><Review {...props}/></div>}
+    {!past && <ClearOut item={item} disabled={disabled} clear={clear}/>}
   </div>;
 }
 
@@ -233,6 +262,9 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState<Filter>('all');
   const [notice,setNotice]=useState('');
+  const [archived,setArchivedList]=useState<Investigation[]|null>(null);
+  const [archiveOpen,setArchiveOpen]=useState(false);
+  const [archiveError,setArchiveError]=useState('');
   const batch=useRef<{key:string;ids:string[]}>({key:'',ids:[]});
   const [notes,setNotes]=useState<Record<string,string>>({});
   const [busy,setBusy]=useState(false);
@@ -385,6 +417,34 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
       saving.current=false; setBusy(false); refresh();
     }
   }
+  async function loadArchive(){
+    try{ setArchivedList(await ownerRead(()=>readArchived())); setArchiveError(''); }
+    catch(e){ if(!deny(e)) setArchiveError(e instanceof Error?e.message:'Archived cases could not be read.'); }
+  }
+  async function clearOut(id:string,on:boolean){
+    if(saving.current) return;
+    saving.current=true; const marker=++generation.current;
+    setBusy(true); setError('');
+    try{
+      const a=await setArchived(id,on);
+      if(marker!==generation.current) return;
+      if(on && a){
+        setCases(current=>current && current.filter(c=>c.id!==id));
+        previous.current=previous.current && previous.current.filter(c=>c.id!==id);
+        select(''); setItem(null);
+        setNotice('Case '+id.slice(0,8)+' cleared out. It stays in Archived until '+day(a.purgeAfter)+'.');
+      } else {
+        setArchivedList(list=>list && list.filter(c=>c.id!==id));
+        setItem(current=>current && current.id===id ? {...current,archived:undefined} : current);
+        setNotice('Case '+id.slice(0,8)+' is back in your cases.');
+      }
+      if(archiveOpen || !on) void loadArchive();
+    }catch(e){
+      if(!deny(e)) setError(e instanceof Error?e.message:'COS could not confirm this. Refresh and check the case.');
+    }finally{
+      saving.current=false; setBusy(false); refresh();
+    }
+  }
   function start(){
     const text=email.trim();
     if(text.length<5 || text.length>20000) return;
@@ -450,7 +510,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
       {selected ? item ?
         <CaseDetail key={item.id} item={item} busy={busy} disabled={disabled} save={save}
           note={notes[selected]||''} setNote={value=>setNotes(current=>({...current,[selected]:value}))}
-          past={past} choose={v=>select(selected,v)}/>
+          past={past} choose={v=>select(selected,v)} clear={on=>void clearOut(item.id,on)}/>
         : !detailError && <p role="status">Opening case…</p>
       : <div className="iv-layout">
         {cases.length>0 && !newOpen && <button type="button" className="iv-btn primary iv-new" disabled={busy}
@@ -518,6 +578,22 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
               <span className="iv-eyebrow">Case {c.id.slice(0,8)}</span>
               <strong>{displayText(c.title) || 'New investigation'}</strong><Stage item={c}/>
             </button>)}
+          <details className="iv-fold iv-archive" open={archiveOpen}
+            onToggle={e=>{const on=(e.currentTarget as HTMLDetailsElement).open;setArchiveOpen(on);if(on)void loadArchive();}}>
+            <summary>Archived{archived?' · '+archived.length:''}</summary>
+            <p className="iv-quiet">Cleared-out cases stay here for 90 days, then COS deletes them and their footage for good.</p>
+            {archiveError && <p className="iv-warning" role="alert">{archiveError}</p>}
+            {archiveOpen && !archived && !archiveError && <p role="status">Opening the archive…</p>}
+            {archived?.length===0 && <p className="iv-quiet">Nothing cleared out.</p>}
+            {archived?.map(c=><div className="iv-arch-row" key={c.id}>
+              <button type="button" className={'iv-case '+c.status} disabled={busy} onClick={()=>select(c.id)}>
+                <span className="iv-eyebrow">Case {c.id.slice(0,8)} · {labels[c.status]}</span>
+                <strong>{displayText(c.title) || 'Investigation'}</strong>
+                <span className="iv-quiet">Cleared {day(c.archived!.at)} · deleted {day(c.archived!.purgeAfter)}</span>
+              </button>
+              <button type="button" className="iv-btn" disabled={busy} onClick={()=>void clearOut(c.id,false)}>Restore</button>
+            </div>)}
+          </details>
         </section>
       </div>}
     </div>

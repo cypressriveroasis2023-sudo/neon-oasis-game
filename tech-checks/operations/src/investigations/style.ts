@@ -163,4 +163,10 @@ select.iv-input{appearance:auto}
 @media(min-width:900px){.iv-fields:has(>label:first-child:nth-last-child(3)){grid-template-columns:1.3fr 1fr 1fr}.iv-fields label:first-child:nth-last-child(3){grid-column:auto}}
 .iv-progress progress::-webkit-progress-value{background:linear-gradient(90deg,#2a5fc4,#58dbc0)}
 @media(prefers-reduced-motion:reduce){.iv-state.running::before{animation:none}.iv-case{transition:none}}
+.iv-clear{display:grid;gap:8px}.iv-clear h3{margin:0}.iv-clear.archived{border-color:#7fb0ff55}
+.iv-review .iv-cancel{justify-self:start}
+.iv-archive summary{cursor:pointer;font-weight:700;padding:8px 0}
+.iv-arch-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-top:8px}
+.iv-arch-row .iv-case{opacity:.85}
+@media(max-width:520px){.iv-arch-row{grid-template-columns:1fr}.iv-arch-row>.iv-btn{justify-self:start}}
 `;
