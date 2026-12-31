@@ -426,7 +426,7 @@ export function makeUnitPictures(d:Deps) {
     const p=rec.pics.find(x=>x.name===recPick) || rec.pics[0];
     const frame=h('div',{class:'pic-frame'},keptImg(p.url,p.name+' picture',false));
     return [h('div',{class:'pic-head'},h('span',{class:'pic-source',text:'Recorder'}),h('strong',{text:p.name})),frame,
-      h('div',{class:'pic-tools'},h('span',{class:'pic-health','data-health':'Current'},'Current'),h('span',{class:'pic-time',text:age(p.at)})),
+      h('div',{class:'pic-tools'},h('span',{class:'pic-health','data-health':'Current','data-capture':p.at},'Current'),h('span',{class:'pic-time',text:age(p.at)})),
       h('p',{class:'note',text:'Straight from the recorder over its secured connection. Kept only on this device.'}),
       h('div',{class:'pic-choices'},rec.pics.length>1 ? rec.pics.map(x=>h('button',{type:'button',class:'pic-choice','aria-pressed':String(x===p),title:x.name,
         onclick:()=>{ recPick=x.name; panel(); }},h('span',{class:'pic-mini'},keptImg(x.url,'',true)),h('span',{class:'pic-label',text:x.name.replace(/^.*?\b(cam(era)?\s*\d+).*$/i,'$1')}))) : []),

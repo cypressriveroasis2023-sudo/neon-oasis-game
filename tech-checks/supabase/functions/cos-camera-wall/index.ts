@@ -41,6 +41,7 @@ import { parseWepPilotKey, resolveWepTarget, wepPreflightReceipt } from './wepPi
 import { wepTrustAll, wepHttpClient } from './wepTls.ts';
 import { readCsr, makeCa, importCaKey, signRecorder } from './wepCert.ts';
 import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
+import { wepHealthRow } from './wepSweep.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
 // (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
@@ -294,7 +295,30 @@ Deno.serve(async request => {
     const { data: valid } = await db.rpc('verify_camera_health_cron_secret', { candidate: secret });
     if (valid !== true) return reply({ error: 'Forbidden' }, 403);
     // Credential presence is for the existing Owner/IT user gate, never the cron path.
-    if (action === 'wep_status' || action === 'wep_preflight' || action === 'wep') return reply({ error: 'Sign in to COS as Owner or IT to check configuration.' }, 403);
+    // Recorder check on a schedule (James, 31 Dec 2026: "yes"): up to 4 set-up recorders a run, oldest check first, one at a
+    // time, read only over each recorder's COS-signed certificate (the same "cameras" read as the card); names and states kept.
+    if (action === 'wep_sweep') {
+      const client = await wepClientFor(db); const creds = wepCreds(n => Deno.env.get(n));
+      if (!client || !creds) return reply({ ok: false, error: 'Recorder video is not set up on COS.' }, 503);
+      const { data: due, error: dueErr } = await db.rpc('cos_wep_sweep_due_v1', { p_n: Math.min(6, Math.max(1, Number(body.n) || 4)) });
+      if (dueErr) return reply({ ok: false, error: 'COS could not list the recorders.' }, 503);
+      const done: any[] = []; const t0 = Date.now();
+      for (const unit of (due ?? []) as string[]) {
+        if (Date.now() - t0 > 100000) break;
+        let row;
+        try {
+          const { data: rows, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: unit });
+          const key = !error && Array.isArray(rows) && rows.length === 1 ? parseWepPilotKey(rows[0]) : null;
+          const target = key ? await resolveWepTarget(db, key) : null;
+          if (!target) row = wepHealthRow(409, { error: 'COS has no current, confirmed address for this recorder.' });
+          else { const r = await wepRun('cameras', {}, { host: target.host, client, fetch }, creds); row = wepHealthRow(r.status, r.json); }
+        } catch { row = wepHealthRow(504, { error: 'The recorder did not answer in time.' }); }
+        await db.rpc('cos_wep_health_save_v1', { p_unit: unit, p_row: row });
+        done.push({ unit, ok: row.ok, up: row.up, total: row.total, recording: row.recording });
+      }
+      return reply({ ok: true, checked: done });
+    }
+    if (action === 'wep_status' || action === 'wep_preflight' || action === 'wep' || action === 'wep_health') return reply({ error: 'Sign in to COS as Owner or IT to check configuration.' }, 403);
     // read-only Recon picture list (for checks); never reaches a camera
     if (action === 'recons') return reply({ recons: await reconWall(db, Math.min(168, Math.max(6, Number(body.hours) || 72))) });
     if (action === 'recon_pic') { const pic = await reconPicture(db, Number(body.event_id)).catch(() => null); return reply({ ok: !!pic, bytes: pic?.length ?? 0 }); }
@@ -370,6 +394,12 @@ Deno.serve(async request => {
     catch {return reply({error:'Exact WEP target lookup unavailable.'},503);}
   }
 
+  if (action === 'wep_health') {
+    // What the scheduled recorder check last found for each set-up recorder (read only, no recorder is reached here).
+    const { data, error } = await db.rpc('cos_wep_health_read_v1');
+    if (error) return reply({ ok: false, error: 'Recorder checks are unavailable right now.' }, 503);
+    return reply({ ok: true, units: data ?? [] });
+  }
   if (action === 'wep_cert') {
     // Recorder certificate on the unit card (James, 30 Dec 2026: "Yes"). Owner and IT only (checked above).
     // info: the address COS has confirmed and whether the unit is set up; sign: COS signs the recorder's own request
