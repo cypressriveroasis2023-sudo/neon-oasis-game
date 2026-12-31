@@ -646,7 +646,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=snipers-20261231', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=gold-20261231', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

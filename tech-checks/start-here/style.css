@@ -531,3 +531,16 @@ html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-co
 html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview button.sh-fv-unit{display:grid!important;gap:2px!important;width:100%!important;text-align:left!important;min-height:56px!important;padding:12px 14px!important;border-radius:14px!important;background:#12284a!important;color:#fff!important;border:1px solid rgba(74,134,255,.35)!important;text-transform:none!important}
 html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview input.sh-input{width:100%!important;min-height:52px!important;font-size:18px!important}
 body .sh-fv-note{font:600 13px/1.3 system-ui;color:#9fb4d8}
+/* New COS look (James, 31 Dec 2026, screenshots of the new theme: black, gold, red glow, white). Switch and Unit pictures only. */
+html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch{background:#0b0b0b!important;border:1px solid rgba(217,169,46,.45)!important}
+html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch-b{color:#d8d2c2!important}
+html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch-b[aria-pressed="true"]{background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;box-shadow:0 0 16px rgba(227,38,45,.35),inset 0 1px 0 rgba(255,255,255,.45)!important}
+html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview button.sh-fv-go{background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45)!important}
+html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview button.sh-fv-alt,
+html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview button.sh-fv-unit{background:#111111!important;border:1px solid rgba(217,169,46,.45)!important;color:#ffffff!important}
+html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview input.sh-input{background:#0b0b0b!important;border:1px solid rgba(217,169,46,.55)!important;color:#fff!important}
+.sh-panel .sh-cosview .sh-fv-cam{background:#111111;border-color:rgba(217,169,46,.35)}
+.sh-panel .sh-cosview .sh-fv-pic{background:#050505}
+.sh-panel .sh-cosview .sh-fv-unit small{color:#bdb6a4}
+html body #appView :is(#view-svc,#view-service) .sh-panel[data-sh-view="cos"]{background:radial-gradient(120% 60% at 50% 0,rgba(227,38,45,.10),transparent 60%),#0a0a0a!important;border-color:rgba(217,169,46,.35)!important}
+html body #appView :is(#view-svc,#view-service) :is(#wlSvcHome,.sh-panel) .sh-cosview input.sh-input:focus{outline:2px solid #e2b544!important;outline-offset:1px!important;box-shadow:none!important}
