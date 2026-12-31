@@ -1,25 +1,25 @@
-.cos-ticketfree-launch,.cos-ticketfree-dialog button{min-height:44px;padding:12px 16px;border:1px solid #627a90;border-radius:10px;background:#1b2b3e;color:#f2f6fb;font:600 16px/1.3 system-ui;cursor:pointer;white-space:normal}
+.cos-ticketfree-launch,.cos-ticketfree-dialog button{min-height:44px;padding:12px 16px;border:1px solid #666666;border-radius:10px;background:#1c1c1c;color:#f2f6fb;font:600 16px/1.3 system-ui;cursor:pointer;white-space:normal}
 .cos-ticketfree-launch{display:block;width:100%;margin:10px 0;text-align:left;background:#17394a;border-color:#3b7892}
-.cos-ticketfree-dialog{color-scheme:dark;color:#f2f6fb;background:#101b29;border:1px solid #5d728c;border-radius:16px;padding:20px;box-sizing:border-box;width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;font:16px/1.45 system-ui;overscroll-behavior:contain}
+.cos-ticketfree-dialog{color-scheme:dark;color:#f2f6fb;background:#121212;border:1px solid #606060;border-radius:16px;padding:20px;box-sizing:border-box;width:min(720px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;font:16px/1.45 system-ui;overscroll-behavior:contain}
 .cos-ticketfree-dialog::backdrop{background:rgba(0,0,0,.72)}
-.cos-ticketfree-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:-20px;background:#101b29;padding:10px 0;z-index:1}
+.cos-ticketfree-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;position:sticky;top:-20px;background:#121212;padding:10px 0;z-index:1}
 .cos-ticketfree-toolbar h2{flex:1 1 250px;margin:0;font-size:22px}
-.cos-ticketfree-status{white-space:pre-wrap;overflow-wrap:anywhere;color:#c2d9e8}
+.cos-ticketfree-status{white-space:pre-wrap;overflow-wrap:anywhere;color:#dddddd}
 .cos-ticketfree-status[role=alert],.cos-ticketfree-warning{border-left:4px solid #e49977;padding:10px;background:#34271f}
-.cos-ticketfree-section{border-top:1px solid #36485e;margin-top:20px;padding-top:14px}
+.cos-ticketfree-section{border-top:1px solid #3e3e3e;margin-top:20px;padding-top:14px}
 .cos-ticketfree-section h3{margin:0 0 12px;font-size:19px}
 .cos-ticketfree-dialog fieldset{border:0;padding:0;margin:0;min-width:0}
 .cos-ticketfree-dialog label{display:block;margin:14px 0;font-weight:600}
-.cos-ticketfree-dialog input,.cos-ticketfree-dialog select,.cos-ticketfree-dialog textarea{display:block;box-sizing:border-box;width:100%;margin-top:7px;min-height:46px;padding:10px;border:1px solid #5c718a;border-radius:8px;background:#192738;color:#f7f9fc;font:16px/1.4 system-ui}
+.cos-ticketfree-dialog input,.cos-ticketfree-dialog select,.cos-ticketfree-dialog textarea{display:block;box-sizing:border-box;width:100%;margin-top:7px;min-height:46px;padding:10px;border:1px solid #5f5f5f;border-radius:8px;background:#1a1a1a;color:#f7f9fc;font:16px/1.4 system-ui}
 .cos-ticketfree-dialog input[type=checkbox]{width:26px;height:26px;min-height:26px;display:inline-block;vertical-align:middle;margin:0 0 0 12px}
 .cos-ticketfree-dialog select[size]{min-height:160px}
 .cos-ticketfree-dialog option{padding:5px}
-.cos-ticketfree-dialog small{display:block;color:#bdd0df;font-weight:400}
+.cos-ticketfree-dialog small{display:block;color:#d6d6d6;font-weight:400}
 .cos-ticketfree-primary{display:block;width:100%;margin-top:14px;background:#155c77!important}
 .cos-ticketfree-dialog button:disabled,.cos-ticketfree-dialog fieldset:disabled{opacity:.65;cursor:default}
 .cos-ticketfree-truck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.cos-ticketfree-truck>div,.cos-ticketfree-return{border:1px solid #3c526c;border-radius:10px;padding:12px;background:#162436;overflow-wrap:anywhere}
-.cos-ticketfree-truck span,.cos-ticketfree-return>span{display:block;margin-top:4px;color:#badbea}
+.cos-ticketfree-truck>div,.cos-ticketfree-return{border:1px solid #444444;border-radius:10px;padding:12px;background:#181818;overflow-wrap:anywhere}
+.cos-ticketfree-truck span,.cos-ticketfree-return>span{display:block;margin-top:4px;color:#dadada}
 .cos-ticketfree-return{margin:10px 0}.cos-ticketfree-return p{margin:8px 0}.cos-ticketfree-return img{display:block;max-width:100%;max-height:280px;margin:10px 0;object-fit:contain}
 .cos-ticketfree-dialog :is(button,input,select,textarea):focus-visible,.cos-ticketfree-launch:focus-visible{outline:3px solid #87d7ff;outline-offset:3px}
 @media(max-width:380px){.cos-ticketfree-truck{grid-template-columns:1fr}.cos-ticketfree-dialog{padding:14px}.cos-ticketfree-toolbar{top:-14px}}
@@ -27,11 +27,11 @@
 .cos-return-tabs,.cos-return-families,.cos-return-pager{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0;align-items:center}
 .cos-return-tabs>button{flex:1}.cos-ticketfree-dialog [aria-pressed=true]{background:#155c77;border-color:#9cd9ed}
 .cos-return-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
-.cos-ticketfree-dialog .cos-return-pick{display:flex;align-items:flex-start;gap:12px;margin:0;padding:14px;border:1px solid #5c718a;border-radius:10px;background:#162436;min-width:0;cursor:pointer;font-weight:400}
+.cos-ticketfree-dialog .cos-return-pick{display:flex;align-items:flex-start;gap:12px;margin:0;padding:14px;border:1px solid #5f5f5f;border-radius:10px;background:#181818;min-width:0;cursor:pointer;font-weight:400}
 .cos-return-pick:has(input:checked){border-color:#9cd9ed;background:#194052}
 .cos-return-pick>span{min-width:0;overflow-wrap:anywhere}.cos-return-pick strong{display:block}.cos-return-pick small{margin-top:5px}
 .cos-ticketfree-dialog .cos-return-pick input[type=checkbox],.cos-ticketfree-dialog .cos-return-radio input[type=radio]{flex:0 0 24px;width:24px;height:24px;min-height:24px;margin:2px 0;padding:0;accent-color:#65c9e9}
-.cos-return-results{display:grid;gap:8px}.cos-return-selection{margin:22px 0 10px;border-top:1px solid #3c526c;padding-top:16px}
+.cos-return-results{display:grid;gap:8px}.cos-return-selection{margin:22px 0 10px;border-top:1px solid #444444;padding-top:16px}
 .cos-return-selection details{margin:12px 0}.cos-return-selection summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
 .cos-ticketfree-dialog .cos-return-radio{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:400;margin:6px 0}
 .cos-return-pager>span{flex:1;text-align:center}.cos-return-families>button{font-size:14px;padding:10px 12px}
@@ -41,26 +41,26 @@
 .cos-return-tabs>button{flex:1 1 130px}
 @media(max-width:380px){.cos-return-grid{grid-template-columns:1fr}}
 /* Approved simple phone flow: choose an action, choose equipment, save. */
-.cos-ticketfree-dialog{width:min(520px,calc(100vw - 20px));background:#081b30;padding:20px;color:#f3f8ff}
-.cos-ticketfree-toolbar{top:-20px;background:#081b30;flex-wrap:nowrap;padding:8px 0 14px}
-.cos-simple-brand{flex:1;font:700 12px/1.3 system-ui;letter-spacing:1.5px;color:#a9c6e2}
+.cos-ticketfree-dialog{width:min(520px,calc(100vw - 20px));background:#0b0b0b;padding:20px;color:#f8f8f8}
+.cos-ticketfree-toolbar{top:-20px;background:#0b0b0b;flex-wrap:nowrap;padding:8px 0 14px}
+.cos-simple-brand{flex:1;font:700 12px/1.3 system-ui;letter-spacing:1.5px;color:#d2d2d2}
 .cos-ticketfree-toolbar button{min-width:44px;padding:8px;font-size:20px;background:transparent;border-color:transparent}
 .cos-ticketfree-status:empty{display:none}.cos-ticketfree-section{border:0;margin-top:10px;padding-top:0}
 .cos-ticketfree-dialog h2{font-size:28px;line-height:1.15;margin:16px 0 24px;letter-spacing:-.5px}
-.cos-simple-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:170px!important;width:100%;margin:14px 0;background:linear-gradient(145deg,#102c49,#163555)!important;border-color:#3b6284!important;border-radius:14px!important}
+.cos-simple-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:170px!important;width:100%;margin:14px 0;background:linear-gradient(145deg,#1c1c1c,#202020)!important;border-color:#5e4d27!important;border-radius:14px!important}
 .cos-simple-action strong{font-size:25px}.cos-simple-action small{font-size:16px}.cos-simple-icon{font-size:48px;line-height:1;color:#22cbf2}
 .cos-simple-unused{display:block;width:100%;margin:14px 0;min-height:56px!important;background:transparent!important}
 .cos-simple-back{padding:8px 0!important;background:transparent!important;border:0!important;min-height:44px;text-align:left}
-.cos-simple-selection{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:12px 0;padding:20px!important;min-height:100px!important;background:#14314f!important;text-align:left;overflow-wrap:anywhere}
-.cos-simple-selection>span{grid-column:1/-1;font-size:16px;font-weight:400;color:#c9def0}.cos-simple-selection strong{font-size:25px;line-height:1.2}.cos-simple-selection small{color:#25c9ef;font-weight:700;align-self:center}
-.cos-simple-arrow{text-align:center;font-size:28px;line-height:1;margin:12px;color:#c4e6fa}.cos-simple-pair{margin:14px 0 24px}
-.cos-simple-details{margin:18px 0;color:#c9def0}.cos-simple-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:15px}.cos-simple-details summary::before{content:'+';margin-right:8px}.cos-simple-details[open]>summary::before{content:'-'}
+.cos-simple-selection{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:10px;margin:12px 0;padding:20px!important;min-height:100px!important;background:#1e1e1e!important;text-align:left;overflow-wrap:anywhere}
+.cos-simple-selection>span{grid-column:1/-1;font-size:16px;font-weight:400;color:#e2e2e2}.cos-simple-selection strong{font-size:25px;line-height:1.2}.cos-simple-selection small{color:#25c9ef;font-weight:700;align-self:center}
+.cos-simple-arrow{text-align:center;font-size:28px;line-height:1;margin:12px;color:#e2e2e2}.cos-simple-pair{margin:14px 0 24px}
+.cos-simple-details{margin:18px 0;color:#e2e2e2}.cos-simple-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-size:15px}.cos-simple-details summary::before{content:'+';margin-right:8px}.cos-simple-details[open]>summary::before{content:'-'}
 .cos-ticketfree-dialog .cos-ticketfree-primary{background:#1ac9ee!important;color:#031b2e;border:0!important;min-height:62px;font-size:21px;font-weight:800}
 .cos-ticketfree-dialog .cos-simple-receive{background:#36e781!important;min-height:70px}
-.cos-simple-helper{text-align:center;margin:12px 0}.cos-simple-options{display:grid;gap:10px;margin:16px 0}.cos-simple-option{width:100%;text-align:left;min-height:60px!important;font-size:19px!important}.cos-simple-count{font-size:14px;color:#acc7df}
-.cos-simple-remove{font-size:14px!important;border:0!important;background:transparent!important;min-height:44px;padding:8px!important;color:#aecbe0!important}
-.cos-simple-it-card{padding:20px;border-color:#375b7d;background:#122f4c;border-radius:14px;margin:18px 0}.cos-simple-it-card>h3{font-size:32px;margin:18px 0 4px}.cos-simple-it-card>p{font-size:19px;margin:10px 0}.cos-simple-badge{display:inline-block!important;background:#1ac9ee;color:#042236!important;padding:6px 12px;border-radius:8px;font-weight:800!important}.cos-simple-installed{border-top:1px solid #456786;padding-top:16px;color:#c1dbef;font-size:16px!important}
-.cos-simple-review{padding:14px;background:#14314f;border-radius:10px;margin:12px 0}
+.cos-simple-helper{text-align:center;margin:12px 0}.cos-simple-options{display:grid;gap:10px;margin:16px 0}.cos-simple-option{width:100%;text-align:left;min-height:60px!important;font-size:19px!important}.cos-simple-count{font-size:14px;color:#d2d2d2}
+.cos-simple-remove{font-size:14px!important;border:0!important;background:transparent!important;min-height:44px;padding:8px!important;color:#d4d4d4!important}
+.cos-simple-it-card{padding:20px;border-color:#5a4a25;background:#1d1d1d;border-radius:14px;margin:18px 0}.cos-simple-it-card>h3{font-size:32px;margin:18px 0 4px}.cos-simple-it-card>p{font-size:19px;margin:10px 0}.cos-simple-badge{display:inline-block!important;background:#1ac9ee;color:#042236!important;padding:6px 12px;border-radius:8px;font-weight:800!important}.cos-simple-installed{border-top:1px solid #625029;padding-top:16px;color:#dddddd;font-size:16px!important}
+.cos-simple-review{padding:14px;background:#1e1e1e;border-radius:10px;margin:12px 0}
 @media(max-width:380px){.cos-ticketfree-dialog{padding:14px}.cos-ticketfree-toolbar{top:-14px}.cos-simple-action{min-height:150px!important}.cos-simple-action strong{font-size:22px}.cos-ticketfree-dialog h2{font-size:25px}.cos-simple-selection strong{font-size:22px}}
 
 .cos-simple-selection strong{font-size:clamp(20px,5.5vw,25px)}
@@ -81,30 +81,30 @@
 }
 /* One look with the handoff desk (24 Dec 2026). The main button is COS blue with white words, an answer is one of two big
    tiles, the photo is one camera button, and the icons are COS's own. Status colours and every rule are untouched. */
-.cos-ticketfree-dialog .cos-ticketfree-primary,.cos-ticketfree-dialog .cos-simple-receive{background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)!important;color:#fff!important;border:1px solid #fff!important;border-radius:16px;min-height:64px;font-size:20px;font-weight:800;box-shadow:0 12px 26px -12px rgba(74,134,255,.85),inset 0 1px 0 rgba(255,255,255,.45)}
+.cos-ticketfree-dialog .cos-ticketfree-primary,.cos-ticketfree-dialog .cos-simple-receive{background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%)!important;color:#1a1408!important;border:1px solid #fff!important;border-radius:16px;min-height:64px;font-size:20px;font-weight:800;box-shadow:0 12px 26px -12px rgba(226,181,68,.85),inset 0 1px 0 rgba(255,255,255,.45)}
 .cos-return-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:8px 0 16px}
-.cos-ticketfree-dialog .cos-return-two .cos-return-option{display:block;width:100%;min-height:112px;margin:0;text-align:center;font:850 24px/1.2 system-ui,Arial,sans-serif;border-radius:18px;background:linear-gradient(180deg,#171c27,#10141c)}
+.cos-ticketfree-dialog .cos-return-two .cos-return-option{display:block;width:100%;min-height:112px;margin:0;text-align:center;font:850 24px/1.2 system-ui,Arial,sans-serif;border-radius:18px;background:linear-gradient(180deg,#171717,#101010)}
 .cos-ticketfree-dialog .cos-return-two .cos-return-yes{border:2px solid rgba(139,224,173,.55);color:#b9f0cf}
 .cos-ticketfree-dialog .cos-return-two .cos-return-no{border:2px solid rgba(255,179,189,.5);color:#ffcbd2}
 .cos-ticketfree-dialog .cos-return-two .cos-return-yes[aria-pressed=true]{background:linear-gradient(180deg,#2a6b45,#1f4a31);color:#fff;border-color:#8be0ad}
 .cos-ticketfree-dialog .cos-return-two .cos-return-no[aria-pressed=true]{background:linear-gradient(180deg,#7a2a36,#5a2029);color:#fff;border-color:#ffb3bd}
-.cos-ticketfree-dialog .cos-return-hint{margin:-6px 0 14px;color:#c9d3e2;font-size:15px}
+.cos-ticketfree-dialog .cos-return-hint{margin:-6px 0 14px;color:#d6d6d6;font-size:15px}
 .cos-ticketfree-dialog .cos-return-file{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;opacity:0!important;pointer-events:none!important}
 .cos-ticketfree-dialog label:has(>.cos-return-file){position:relative}
-.cos-ticketfree-dialog .cos-return-take{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:96px;margin:8px 0 10px;border:1px solid #fff;border-radius:20px;background:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);color:#fff;font:850 22px/1.2 system-ui,Arial,sans-serif;box-shadow:0 12px 26px -12px rgba(74,134,255,.8),inset 0 1px 0 rgba(255,255,255,.45)}
-.cos-ticketfree-dialog .cos-return-take.cos-return-took{min-height:56px;font-size:17px;background:#14314f;border-color:#5c718a;box-shadow:none}
+.cos-ticketfree-dialog .cos-return-take{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;min-height:96px;margin:8px 0 10px;border:1px solid #fff;border-radius:20px;background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%);color:#1a1408;font:850 22px/1.2 system-ui,Arial,sans-serif;box-shadow:0 12px 26px -12px rgba(226,181,68,.8),inset 0 1px 0 rgba(255,255,255,.45)}
+.cos-ticketfree-dialog .cos-return-take.cos-return-took{min-height:56px;font-size:17px;background:#1e1e1e;border-color:#5f5f5f;box-shadow:none}
 .cos-ticketfree-dialog .cl-ico{display:inline-grid;place-items:center;flex:0 0 auto;width:44px;height:44px;border-radius:12px;box-sizing:border-box}
 .cos-ticketfree-dialog .cl-ico svg{width:26px;height:26px;display:block}
 .cos-ticketfree-dialog .cos-simple-ico{width:64px;height:64px;border-radius:18px}.cos-ticketfree-dialog .cos-simple-ico svg{width:36px;height:36px}
 .cos-ticketfree-dialog .cos-simple-ico-small{width:36px;height:36px;border-radius:10px}.cos-ticketfree-dialog .cos-simple-ico-small svg{width:20px;height:20px}
-.cos-ticketfree-dialog .cos-simple-badge{background:#2a5fc4;color:#fff!important}
+.cos-ticketfree-dialog .cos-simple-badge{background:#e2b544;color:#1a1408!important}
 @media(max-width:900px){
  /* Back is a small button at the left under the question, as on the handoff desk, so it is never mistaken for an answer. */
  .cos-ticketfree-dialog .cos-ticketfree-section .cos-return-option.cos-return-back{display:inline-block;width:auto;min-width:108px;min-height:56px;margin:10px 12px 0 0;text-align:center;font-weight:800;font-size:18px;border-radius:14px}
  .cos-ticketfree-dialog .cos-ticketfree-section .cos-ticketfree-start-over{min-height:48px}
 }
-.cos-ticketfree-dialog .cos-return-other{display:block;width:100%;min-height:56px;margin:14px 0 0;background:transparent;border:1px solid #5c718a;border-radius:14px;font-weight:700}
+.cos-ticketfree-dialog .cos-return-other{display:block;width:100%;min-height:56px;margin:14px 0 0;background:transparent;border:1px solid #5f5f5f;border-radius:14px;font-weight:700}
 @media(max-width:900px){
  /* One blue button on a screen: the next thing to do. Until a photo is taken that is the camera, so Continue waits its turn. */
- .cos-ticketfree-dialog .cos-return-take:not(.cos-return-took)~.cos-ticketfree-primary{background:#14314f!important;border-color:#5c718a!important;box-shadow:none;font-weight:700}
+ .cos-ticketfree-dialog .cos-return-take:not(.cos-return-took)~.cos-ticketfree-primary{background:#1e1e1e!important;border-color:#5f5f5f!important;box-shadow:none;font-weight:700}
 }

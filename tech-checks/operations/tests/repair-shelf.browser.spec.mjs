@@ -35,10 +35,10 @@ test('IT: a unit checked in with a Problem waits on the repair shelf, and one bu
  await expect(card).toContainText('Marked Problem: Does it power on and run?');
  // a note saying what was fixed comes first: the button waits for it
  const go=card.getByRole('button',{name:'Fixed. Back on the shelf',exact:true});await expect(go).toBeDisabled();
- expect(await go.evaluate(e=>getComputedStyle(e).backgroundImage)).not.toContain('77, 134, 232');
+ expect(await go.evaluate(e=>getComputedStyle(e).backgroundImage)).not.toContain('246, 220, 132');
  await card.getByLabel('What did you fix?').fill('Replaced the power supply.');await expect(go).toBeEnabled();
- // the main button is COS blue with white words, never red
- expect(await go.evaluate(e=>getComputedStyle(e).backgroundImage)).toContain('77, 134, 232');expect(await go.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(255, 255, 255)');
+ // the main button is COS gold with dark words, never red
+ expect(await go.evaluate(e=>getComputedStyle(e).backgroundImage)).toContain('246, 220, 132');expect(await go.evaluate(e=>getComputedStyle(e).color)).toBe('rgb(26, 20, 8)');
  expect((await go.boundingBox()).height).toBeGreaterThanOrEqual(56);
  await go.click();
  await expect(card).toContainText('Back on the shelf. It can be checked out again.');await expect(go).toHaveCount(0);
