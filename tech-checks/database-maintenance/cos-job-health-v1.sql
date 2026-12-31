@@ -18,11 +18,13 @@ stable
 security definer
 set search_path = ''
 as $fn$
-  with mx as (select coalesce(max(runid), 0) as m from cron.job_run_details),
-  win as (
+  with win as (
     select d.jobid, d.runid, d.status, d.start_time, d.return_message
-    from cron.job_run_details d, mx
-    where d.runid > mx.m - 90000 and d.start_time > now() - interval '48 hours'
+    from cron.job_run_details d
+    -- The newest run id is read as a plain sub-select so the planner walks the runid index. Joined in as a row
+    -- (the first version) it scanned the whole 540 MB table: 10 s, over the 8 s limit the API allows.
+    where d.runid > (select coalesce(max(x.runid), 0) from cron.job_run_details x) - 90000
+      and d.start_time > now() - interval '48 hours'
   ),
   gaps as (
     select jobid, start_time - lag(start_time) over (partition by jobid order by start_time) as gap from win
