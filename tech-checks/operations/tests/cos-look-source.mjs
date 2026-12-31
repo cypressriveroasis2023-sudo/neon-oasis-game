@@ -88,6 +88,10 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // COS Health (31 Dec 2026): one import, one description, one render line.
+   ["import CosHealthDesk from './CosHealthDesk';\n",""],
+   ["  'COS Health':'Every automatic job on the COS server: what ran on time, what is late, and the errors that came back.',\n",""],
+   ["        :active==='COS Health'?<CosHealthDesk/>\n",""],
    // Text customers (23 Dec 2026, upgrade 6): one import, one description, one render line.
    ["import TextBlastDesk from './TextBlastDesk';\n",""],
    ["  'Text customers':'Pick a standard message and the sites, and text each person through Dialpad. People off the list are skipped.',\n",""],
