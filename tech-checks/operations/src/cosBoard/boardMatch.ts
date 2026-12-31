@@ -36,6 +36,12 @@ export const MATCH_CSS = `
 .mw .mw-last{font-size:12px;opacity:.7;margin:6px 0 0}
 .mw .mw-compare{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 14px;margin:8px 0;padding:10px;border:1px solid rgba(74,134,255,.25);border-radius:10px;overflow-wrap:anywhere}
 .mw .mw-compare ul{font-size:13px}.mw .mw-compare b{display:block;color:#ffffff;margin-bottom:4px}
+.mw .mw-link{margin:8px 0;padding:12px;border-radius:12px;border:1px solid rgba(242,193,78,.45);background:rgba(242,193,78,.07)}
+.mw .mw-link b{display:block;color:#ffffff;margin-bottom:4px;font-size:15px}
+.mw .mw-link p{margin:0 0 8px;font-size:13px;opacity:.85;line-height:1.4}
+.mw .mw-link .mw-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mw .mw-link select{flex:1 1 260px;min-height:44px;border-radius:10px;padding:0 10px;background:#0a1b33;color:inherit;border:1px solid rgba(255,255,255,.22);font:inherit;font-size:15px}
+.mw .mw-linknote{font-size:12px;opacity:.75;margin:4px 0 0}
 @media (max-width:560px){ .mw .mw-go{width:100%} .mw .mw-alt{flex:1} }
 `;
 
@@ -167,8 +173,8 @@ export function makeMatch(dep){
       d.pressed = true;
       const r = await hooks().apply(v.k);
       d.again = mwStartOver(r);
-      if(!r.ok){ d.run=null;d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; if(dep.onChecked)await dep.onChecked(v,{compareRefreshed:false,compareNote:'The Match action was not verified. Use Verify now before another change.'});return; }
-      d.run = r.data; d.msg = mwSummary(r.data);
+      if(!r.ok){ d.run=null;d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; if(r.unlinked)needLink(v,d); if(dep.onChecked)await dep.onChecked(v,{compareRefreshed:false,compareNote:'The Match action was not verified. Use Verify now before another change.'});return; }
+      d.link = null; d.run = r.data; d.msg = mwSummary(r.data);
       if(mwCanUndo(r.data)) d.undoRun=r.data;
       if(dep.onChecked) await dep.onChecked(v,r.data);
       readLast(v, d);
@@ -179,8 +185,8 @@ export function makeMatch(dep){
     if(d.el) d.el.open=true;
     return go(v,d,'Reading Watchful and each camera. No camera settings are changed.',async()=>{
       const r=await hooks().preview(v.k);
-      if(!r.ok){d.run=null;d.msg={tone:r.unlinked?'warn':'err',text:r.error};return;}
-      d.run=r.data;d.msg=mwSummary(r.data);
+      if(!r.ok){d.run=null;d.msg={tone:r.unlinked?'warn':'err',text:r.error};if(r.unlinked)needLink(v,d);return;}
+      d.link=null;d.run=r.data;d.msg=mwSummary(r.data);
       if(dep.onChecked) await dep.onChecked(v,r.data);
     });
   }
@@ -195,6 +201,45 @@ export function makeMatch(dep){
       if(dep.onChecked) await dep.onChecked(v,r.data);
       readLast(v, d);
     });
+  }
+  /* No holiday list and no mHelp site name tells COS which Watchful site the unit is on: the person picks it once.
+     (James, 31 Dec 2026: Victor's card on Solar Spotter 009 could not look at the schedule.) */
+  async function needLink(v, d){
+    if(!hooks()?.linkOptions) return;
+    d.link = {loading:true, sites:[], pick:'', saving:false, err:''};
+    draw(v, d);
+    const r = await hooks().linkOptions(v.k);
+    if(!d.link) return;
+    if(!r || !r.ok){ d.link = {...d.link, loading:false, err:(r && r.error) || 'The Watchful sites could not be read.'}; draw(v, d); return; }
+    const likely = r.data.sites.filter(s=>s.likely);
+    d.link = {...d.link, loading:false, sites:r.data.sites, mhelpSite:r.data.mhelpSite, pick: likely.length===1 ? likely[0].id : ''};
+    draw(v, d);
+  }
+  async function saveLink(v, d){
+    const L = d.link; if(!L || !L.pick || L.saving) return;
+    L.saving = true; L.err = ''; draw(v, d);
+    const r = await hooks().linkSet(v.k, L.pick);
+    L.saving = false;
+    if(!r || !r.ok){ L.err = (r && r.error) || 'The link could not be saved.'; draw(v, d); return; }
+    d.link = null;
+    d.msg = {tone:'ok', text:'Linked to '+((r.data.link && r.data.link.name) || 'the Watchful site')+'. COS will use it from now on. Checking the cameras against it now.'};
+    draw(v, d);
+    await verify(v, d);
+  }
+  function linkBox(v, d){
+    const L = d.link; if(!L) return null;
+    if(L.loading) return h('div',{class:'mw-link',id:'mwLink'},h('b',null,'Which Watchful site is this unit on?'),h('p',null,'Reading the Watchful sites…'));
+    const opt = s => h('option',{value:s.id,selected:L.pick===s.id?true:null},s.name);
+    const likely = L.sites.filter(s=>s.likely), rest = L.sites.filter(s=>!s.likely);
+    const sel = h('select',{'aria-label':'Watchful site',onchange:e=>{L.pick=e.target.value;draw(v,d);}},
+      h('option',{value:''},'Pick the Watchful site'),
+      likely.length ? h('optgroup',{label:'Likely'},...likely.map(opt)) : null,
+      h('optgroup',{label:likely.length?'All other sites':'All sites'},...rest.map(opt)));
+    return h('div',{class:'mw-link',id:'mwLink'},
+      h('b',null,'Which Watchful site is this unit on?'),
+      h('p',null,(L.mhelpSite ? 'mHelp has it at '+L.mhelpSite+'. ' : '')+'Pick it once and COS remembers it for Match Watchful and the Schedules tab. Nothing is changed at Watchful or on the cameras until you press Match Watchful.'),
+      h('div',{class:'mw-pick'},sel,h('button',{class:'mw-go',type:'button',disabled:!L.pick||L.saving||!!d.busy?true:null,onclick:()=>saveLink(v,d)},L.saving?'Saving…':'Save')),
+      L.err ? h('div',{class:'mw-msg err',role:'alert',text:L.err}) : null);
   }
   function camRow(c){
     const w = c.again===true && unfinished(cameraResult(c)) ? {text:'Did not finish', tone:'warn'} : mwWord(cameraResult(c));
@@ -225,9 +270,11 @@ export function makeMatch(dep){
     if(mwCanUndo(d.undoRun) || d.undoId>0) top.append(h('button',{class:'mw-alt'+(d.sure?' sure':''),type:'button',disabled:!!d.busy,onclick:()=>undo(v, d)},d.sure ? 'Tap again to undo' : 'Undo'));
     kids.push(top);
     if(d.msg) kids.push(h('div',{class:'mw-msg '+(d.msg.tone||''),role:d.msg.tone==='err'?'alert':'status',text:d.msg.text}));
+    const lb = linkBox(v, d); if(lb) kids.push(lb);
     if(d.again && !d.busy) kids.push(h('p',{class:'mw-again',id:'mwAgain'},h('b',null,d.run||d.msg ? 'This press did not finish.' : 'The last press did not finish.'),START_OVER_WHAT+(mwCanUndo(d.undoRun)||d.undoId>0 ? ' Undo puts the cameras back the way they were instead.' : '')));
     if(d.run){
       if(d.run.checkedAt) kids.push(h('p',{class:'mw-last',text:'Check completed: '+new Date(d.run.checkedAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' Central'}));
+      if(d.run.linkNote) kids.push(h('p',{class:'mw-linknote',id:'mwLinkNote',text:d.run.linkNote}));
       if(!d.run.compareRefreshed) kids.push(h('p',{class:'mw-msg warn',text:d.run.compareNote||'The saved Schedule vs Watchful comparison has not been refreshed. Use these camera readings for this check.'}));
       for(const c of d.run.cameras) kids.push(camRow(c));
       if(d.run.site && d.run.site.week && d.run.site.week.length){

@@ -99,6 +99,9 @@ function harness(options = {}) {
         const run = copy(args.p); run.id ??= nextRun++; state.runs.set(run.id, run); return {data: run.id, error: null};
       }
       if (name === 'cos_match_watchful_get_v1') return {data: copy(state.runs.get(args.p_id))};
+      if (name === 'cos_unit_watchful_link_v1') return {data: copy(options.unitLink ?? null), error: null};
+      if (name === 'cos_unit_watchful_options_v1') return {data: {unit: args.p_unit, link: copy(options.unitLink ?? null), mhelpSite: null, sites: []}, error: null};
+      if (name === 'cos_unit_watchful_link_set_v1') { state.linkSets = [...(state.linkSets || []), copy(args)]; return {data: null, error: null}; }
       if (name === 'cos_match_watchful_last_v1') return {data: copy(options.lastRun?.(state) ?? null)};
       if (name === 'cos_match_watchful_undone_v1') {state.undone.push(copy(args)); return {data: null};}
       if (name === 'cos_cam_setting_log_v1') {state.log.push(copy(args.p)); return {data: 1};}
@@ -1179,4 +1182,17 @@ test('holiday card includes exact recorder roster channels and newer channel exc
   assert.match(c.targets.find(t=>t.channel===2).reason,/changed since original/);
   assert.equal(c.targets.find(t=>t.channel===3).state,'attention');
   assert.equal(h.state.puts.length,0);assert.equal(h.state.runs.size,0);
+});
+
+// 31 Dec 2026 (James: "A yes"): a unit on no holiday list uses the unit link (hand pick or mHelp site name) and says so.
+test('a unit with no holiday list uses its own Watchful link and says where it came from', async () => {
+  const h = harness({armed, links: [], unitLink: {id: SITE, name: 'Linked by hand', source: 'hand', by: 'owner@example.com'}});
+  const r = await h.call(applyUnit);
+  assert.equal(r.body.cameras[0].result, 'matched');
+  assert.equal(h.state.pid, SITE);
+  assert.match(r.body.link_note, /picked by hand by owner@example\.com/);
+  const none = harness({armed, links: []});
+  const n = await none.call(applyUnit);
+  assert.equal(n.status, 409); assert.equal(n.body.unlinked, true);
+  assert.match(n.body.error, /Pick it below/);
 });

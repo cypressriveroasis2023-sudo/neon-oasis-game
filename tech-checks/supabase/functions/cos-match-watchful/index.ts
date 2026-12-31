@@ -165,7 +165,7 @@ Deno.serve(async request => {
   let body: Record<string, unknown> = {};
   try { const b = await request.json(); if (b && typeof b === 'object' && !Array.isArray(b)) body = b; } catch { /* */ }
   const action = String(body.action ?? '');
-  if (!['preview', 'apply', 'undo', 'last', 'holiday'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
+  if (!['preview', 'apply', 'undo', 'last', 'holiday', 'link_options', 'link_set'].includes(action)) return reply({ error: 'Unknown action.' }, 400);
   // Cached cards explicitly promise to leave warnings off. Require the updated button before any change.
   if (action === 'apply' && body.enable_supported_warnings !== true)
     return reply({ error: 'Reload COS before matching. The updated button turns on supported light and sound warnings during armed hours. Nothing was changed.' }, 409);
@@ -181,6 +181,22 @@ Deno.serve(async request => {
     unit = String(undoRun.unit_key);
   }
   if (!unit || unit.length > 60) return reply({ error: 'Pick a valid unit.' }, 400);
+  // ---------- the unit's Watchful site when no holiday list names it (31 Dec 2026, James: "A yes").
+  // link_options reads the current link and every Watchful site (likely ones first); link_set saves the one a person picked,
+  // or clears it with watchful_project_id null. Nothing at Watchful or the cameras is touched.
+  if (action === 'link_options' || action === 'link_set') {
+    if (who.lab) return reply({ error: 'Only an Owner or IT sign-in can link a unit to a Watchful site.' }, 403);
+    if (action === 'link_set') {
+      const raw = body.watchful_project_id;
+      const pid = raw === null ? null : String(raw ?? '').trim();
+      if (pid !== null && !/^[0-9a-f-]{20,40}$/i.test(pid)) return reply({ error: 'Pick a Watchful site.' }, 400);
+      const { error } = await db.rpc('cos_unit_watchful_link_set_v1', { p_unit: unit, p_project: pid, p_by: (who.email || 'COS user').slice(0, 200) });
+      if (error) return reply({ error: 'The link could not be saved (' + String(error.message || '').slice(0, 120) + ').' }, 400);
+    }
+    const { data, error } = await db.rpc('cos_unit_watchful_options_v1', { p_unit: unit });
+    if (error || !data) return reply({ error: 'The Watchful sites could not be read just now.' }, 503);
+    return reply({ ok: true, unit, link: data.link ?? null, mhelp_site: data.mhelpSite ?? null, sites: Array.isArray(data.sites) ? data.sites : [] });
+  }
   // ---------- the unit's holiday schedule, from what the holiday writers saved (read only)
   const holidayOf = async () => {
     const q = async (p: any) => { const { data, error } = await p; if (error) throw new Error(error.message); return (data ?? []) as any[]; };
@@ -272,17 +288,27 @@ Deno.serve(async request => {
   // Every holiday list carries the unit (the Holiday calendar copies the last list for each new holiday), so the link is
   // read from all of them; cancelled holidays and Removed rows do not count, and the newest list decides (holiday.ts).
   let linkNote: string | null = null;
-  const linkedProject = async (): Promise<HOL.LinkPick> => {
+  const holidayProject = async (): Promise<HOL.LinkPick> => {
     const { data: links, error } = await db.from('holiday_site_units').select('holiday_label, site_label, send_status').eq('unit_key', unit).limit(200);
-    if (error || !links?.length) return { id: null };
+    if (error) return { id: null, error: 'read_failed' };
+    if (!links?.length) return { id: null };
     const labels = [...new Set((links as any[]).map(l => l.holiday_label).filter(Boolean))];
     const siteNames = [...new Set((links as any[]).map(l => l.site_label).filter(Boolean))];
     const [{ data: cal, error: calError }, { data: sites, error: siteError }] = await Promise.all([
       db.from('holiday_calendar').select('label, status, created_at').in('label', labels),
       db.from('holiday_watchful_sites').select('holiday_label, site_label, watchful_project_id, watchful_name, confirmed').in('holiday_label', labels).in('site_label', siteNames),
     ]);
-    if (calError || siteError) return { id: null };
+    if (calError || siteError) return { id: null, error: 'read_failed' };
     return HOL.pickLink(links as any[], (cal ?? []) as any[], (sites ?? []) as any[]);
+  };
+  // No holiday list names the unit: the link a person picked, else the one Watchful site whose name is the unit's mHelp site
+  // (31 Dec 2026). A holiday list that could not be read, or one that names two sites, is never stepped around.
+  const linkedProject = async (): Promise<HOL.LinkPick & { source?: string; by?: string | null }> => {
+    const pick = await holidayProject();
+    if (pick.id || pick.error) return pick;
+    const { data: fb, error } = await db.rpc('cos_unit_watchful_link_v1', { p_unit: unit });
+    if (error) return { id: null, error: 'read_failed' };
+    return fb?.id ? { id: String(fb.id), name: fb.name ?? null, source: fb.source === 'hand' ? 'hand' : 'mhelp', by: fb.by ?? null } : { id: null };
   };
   let armed: M.Armed | null = null, site: any = null, watchfulCheckedAt: string | null = null;
   if (action === 'undo') { armed = undoRun.armed; site = { id: undoRun.watchful_project_id, name: undoRun.watchful_name }; }
@@ -294,10 +320,13 @@ Deno.serve(async request => {
     } else {
       const pick = await linkedProject();
       if (pick.error === 'two_sites') return reply({ error: 'The newest holiday site list puts this unit on two Watchful sites (' + (pick.sites ?? []).join(', ') + '). Fix the site list on the Holiday calendar before matching. Nothing was changed.', unlinked: true }, 409);
+      if (pick.error === 'read_failed') return reply({ error: 'COS could not read which Watchful site this unit is on just now. Nothing was changed. Try again.', retry: true }, 503);
       pid = pick.id;
       if (pick.others?.length) linkNote = 'Older holiday site lists name ' + pick.others.join(', ') + '; COS used ' + (pick.name || 'the newest list') + '.';
+      if (pick.source === 'hand') linkNote = 'Watchful site picked by hand' + (pick.by ? ' by ' + String(pick.by).slice(0, 80) : '') + ': ' + (pick.name || '') + '.';
+      if (pick.source === 'mhelp') linkNote = 'Watchful site matched by the unit\'s mHelp site name: ' + (pick.name || '') + '.';
     }
-    if (!pid) return reply({ error: 'COS could not find this unit on a confirmed Watchful site in any holiday site list. Check the site link on the Holiday calendar before matching.', unlinked: true }, 409);
+    if (!pid) return reply({ error: 'COS does not know which Watchful site this unit is on. Pick it below, once, and COS will remember it.', unlinked: true }, 409);
     const email = Deno.env.get('WATCHFUL_BOT_EMAIL'), pw = Deno.env.get('WATCHFUL_BOT_PASSWORD');
     if (!email || !pw) return reply({ error: 'COS has no Watchful login for reading schedules.' }, 503);
     // A lost answer is asked for once more. A refused sign-in or an answer for the wrong site is never tried again.
