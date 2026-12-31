@@ -501,3 +501,18 @@ body .sh-shelf-ready{font:800 15px/1.2 system-ui;color:#72e8aa}
 body .sh-shelf .sh-shelf-wait{background:#0a1b33;border:2px dashed rgba(237,194,123,.55);padding:12px}body .sh-shelf h4.sh-shelf-waith{margin:4px 0 0;font:800 17px/1.2 system-ui;color:#edc27b}body .sh-shelf-wait .sh-shelf-low{overflow-wrap:anywhere}
 /* A unit sent back with a problem note: the note on its shelf card and at the top of its test (29 Dec 2026). */
 body .sh-shelf .sh-shelf-came{display:block;margin-top:4px;color:#edc27b;font:600 14px/1.35 system-ui;overflow-wrap:anywhere}body .sh-shelf p.sh-shelf-came-top{margin:0;padding:12px 14px;border:2px solid #edc27b;border-radius:12px;background:#0a1b33;font-size:16px}body .sh-shelf .sh-shelf-fixed{border-color:#edc27b}
+/* Field view for Service (James, 31 Dec 2026): unit search, camera pictures. */
+body .sh-fv-list{display:grid;gap:8px}body .sh-fv-unit{display:grid;gap:2px;text-align:left;min-height:56px;padding:12px 14px;border-radius:14px;background:#12284a;color:#fff;border:1px solid rgba(74,134,255,.45)}
+body .sh-fv-unit strong{font:800 18px/1.2 system-ui}body .sh-fv-unit small{font:600 14px/1.3 system-ui;color:#b9c9e6}
+body .sh-fv-head h3{margin:8px 0 2px;font:800 22px/1.2 system-ui;color:#fff}
+body .sh-fv-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+body .sh-fv-cam{margin:0;display:grid;gap:8px;padding:10px;border-radius:14px;background:#0a1b33;border:1px solid rgba(74,134,255,.35)}
+body .sh-fv-pic{aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#061022;display:grid;place-items:center}
+body .sh-fv-pic img,body .sh-fv-pic video{width:100%;height:100%;object-fit:cover;display:block}
+body .sh-fv-none{font:600 15px/1.3 system-ui;color:#9fb4d8}
+body .sh-fv-cam figcaption{display:grid;gap:2px}body .sh-fv-cam figcaption strong{font:800 17px/1.2 system-ui;color:#fff}
+body .sh-fv-new{font:700 14px/1.2 system-ui;color:#7fe0a3}body .sh-fv-old{font:700 14px/1.2 system-ui;color:#edc27b}
+body .sh-fv-head+button[aria-busy=true]{opacity:.7}
+html body .sh-sheet .sh-fv-go{display:block;width:100%;min-height:52px;margin:6px 0;border:0;border-radius:12px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font:800 17px/1.2 system-ui;cursor:pointer}
+html body .sh-sheet .sh-fv-go:disabled{opacity:.6}
+html body .sh-sheet .sh-fv-alt{display:inline-block;min-height:44px;margin:6px 0;padding:0 16px;border-radius:12px;background:#12284a;color:#fff;border:1px solid #5b86c9;font:700 15px/1.2 system-ui;cursor:pointer}

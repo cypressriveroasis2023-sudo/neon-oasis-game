@@ -11,6 +11,7 @@ import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-came-20261229';
 import {sheet} from './sheet.js?v=shelf-wait-20261229';
+import {openFieldShelf, openUnitPictures} from './field-view.js?v=field-view-20261231';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
@@ -137,9 +138,12 @@ function phonePanel(s, panel, list) {
     const button = node('button', title); button.type = 'button'; button.prepend(cosIcon(icon));
     button.onclick = run; return button;
   };
-  list.append(tile('more', 'whereIs', 'More tools', 'Completed, find a unit', () => {
+  list.append(tile('more', 'whereIs', 'More tools', s.role === 'service' ? 'Shelf, unit pictures and more' : 'Completed, find a unit', () => {
     const choices = [['signFor', 'Completed', 'Everything you finished', () => void completed(s)],
       ['whereIs', 'Find a unit', 'Search handoffs, returns and setup', () => whereIs(s)]];
+    // A little more of COS for Service (James, 31 Dec 2026): the shelf to look at, and each unit's latest pictures.
+    if (s.role === 'service') choices.unshift(['inventory', 'Shelf in the shop', 'What IT has tested and ready', () => void openFieldShelf({context: s.c, sheet})],
+      ['photo', 'Unit pictures', 'Last pictures, and get new ones', () => void openUnitPictures({context: s.c, sheet})]);
     if (s.role === 'service') choices.push(['truck', 'My truck stock and history', 'Review units and earlier moves', () => click(forRole('[data-cos-my-truck]'))],
       ['truckCheck', 'How Tech Check works', 'Your daily checks, step by step', () => explainDay()]);
     if (s.role === 'it') choices.push(['checkIn', 'How Tech Check works', 'Your day, step by step', () => explainDay()],
@@ -293,6 +297,8 @@ function panelFor(s) {
       tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
       tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
       tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
+      tile('field-shelf', 'inventory', 'Shelf in the shop', 'What IT has tested and ready', () => void openFieldShelf({context: s.c, sheet})),
+      tile('pictures', 'photo', 'Unit pictures', 'Last pictures, and get new ones', () => void openUnitPictures({context: s.c, sheet})),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
       tile('alerts', 'flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})),
     );
@@ -607,7 +613,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-came-20261229', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=field-view-20261231', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
