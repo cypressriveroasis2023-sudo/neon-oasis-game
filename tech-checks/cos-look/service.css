@@ -91,3 +91,6 @@ html body #appView:has(:is(#view-svc,#view-it):not(.hidden))>.mobileTop .pill{ba
    page bounced. The whole page is black and does not rubber-band while a tech's Tech Check screen is up. */
 html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{background:#000!important;overscroll-behavior:none!important}
 html body #appView:has(:is(#view-svc,#view-it):not(.hidden)){min-height:100dvh!important;box-sizing:border-box}
+/* James 2:02 PM CT: no scroll bar down the side. The page still scrolls by finger, wheel and keys. */
+html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{scrollbar-width:none!important}
+html:has(#appView :is(#view-svc,#view-it):not(.hidden))::-webkit-scrollbar,html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
