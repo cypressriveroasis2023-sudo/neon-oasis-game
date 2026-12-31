@@ -56,7 +56,7 @@ async function unitView(unit: string) {
       video: r.taken_at ? urls.get(r.camera_device_id + '.mp4') ?? null : null}))};
 }
 
-if (import.meta.main) Deno.serve(async req => {
+Deno.serve(async req => {
   const headers = new Headers({'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'});
   if (req.headers.get('Origin') === ORIGIN) {
     headers.set('Access-Control-Allow-Origin', ORIGIN); headers.set('Access-Control-Allow-Headers', 'authorization, content-type');
