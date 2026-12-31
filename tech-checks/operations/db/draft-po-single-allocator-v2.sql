@@ -56,7 +56,10 @@ create table app_private.po_admission_v2 (
   evidence_receipt text not null check(length(evidence_receipt)>0),
   -- Tracker row values excluding PO number, year and coordinate assigned under lock.
   -- Includes explicit estimated-ceiling label and blank actual cost/invoice until receipt.
-  issuance_fields jsonb not null check(jsonb_typeof(issuance_fields)='object')
+  issuance_fields jsonb not null check(jsonb_typeof(issuance_fields)='object' and
+    issuance_fields ?& array['staff_initials','vendor','quantity','description','payment_type','issuance_state'] and
+    (issuance_fields - array['staff_initials','vendor','quantity','description','payment_type','issuance_state'])='{}'::jsonb and
+    issuance_fields->>'issuance_state'='estimated')
 );
 -- Each exact blank row (or legacy pre-numbered blank row) admitted from current server read.
 -- Unique number AND coordinate. No guessed rollover, duplicate rows, or free-form append.
