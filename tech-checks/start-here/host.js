@@ -14,7 +14,7 @@ import {sheet} from './sheet.js?v=shelf-wait-20261229';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
-import '../app-fresh.js?v=20261228'; // a page left open since before an update loads the new version when someone comes back to it
+import '../app-fresh.js?v=calm-20261230'; // a page left open since before an update loads the new version when someone comes back to it
 import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
 import './inspection-no.js?v=inspection-no-20261229';
 

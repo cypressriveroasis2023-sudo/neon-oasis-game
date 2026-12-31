@@ -987,7 +987,7 @@ const ORDER = { down:0, issues:1, unknown:2, up:3, nm:3.5, stand:3.6, shopOnline
 const STAND_CATS = { "Stand":"Stand", "Solar Stand 72":"Solar Stand", "Solar Pole 72":"Solar Pole", "Solar Skid 144":"Solar Skid" };
 const isStandCat = c => Object.prototype.hasOwnProperty.call(STAND_CATS, c);
 /* What a unit is called on its pill: a stand says which kind of stand it is. */
-const stateWord = v => v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
+const stateWord = v => v.u?.s==="a" && v.status==="up" && recorderVerified(v) ? "Online · recorder verified" : v.u?.s==="a" && v.status==="up" ? (v.picUp?"Recent still · verify video":"Reachable · video unverified") : v.u?.pulseAt && v.status==="issues" ? "Online · Camera issues" : v.u?.pulseAt && v.status==="up" ? "Online" : v.stand ? STAND_CATS[v.type] : LABEL[v.status];
 const siteKey = s => String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"");
 /** 110 V or solar for a down unit, from mHelp's stands at the same site (opsBoard.powerOf; same test as the down-unit emails). */
 function powerFor(v){ const k=siteKey(v.site), cats=k ? fieldStands().filter(r=>siteKey(r.cust)===k).map(r=>r.cat) : []; return powerOf(v.name, cats); }
@@ -1297,6 +1297,8 @@ function render(){
     const cam=c.up+c.down+c.issues+c.unknown, nmN=wholeField.filter(v=>v.nm && !v.stand).length, stN=wholeField.filter(v=>v.stand).length, rest=S.mh.meta.field-cam-nmN-stN;
     if(rest>=0) sumLine.textContent = "Field equipment "+S.mh.meta.field+" = "+cam+" camera units"+(nmN ? " + "+nmN+" not monitored" : "")+(stN ? " + "+stN+(stN===1?" stand":" stands") : "")+(rest ? " + "+rest+" other" : "")+". The four camera counts cover camera units only; camera units with no current reading show Unknown.";
   }
+  /* James, 30 Dec 2026: "glitches so bad i cant work ... kicks me out of where i was". The open card is still drawn again on each
+     read, but drawPanel keeps the reader's place: scroll, open folds, the box being typed in and what was typed (keepPlace). */
   if(S.openId) drawPanel();
   if(S.view==="activity") drawActivity();
   if(S.view==="cams") drawCams();
@@ -1947,11 +1949,11 @@ function openCount(key){
 }
 
 /* ---------- one unit ---------- */
-function openUnit(id){ S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
+function openUnit(id){ $("panel").dataset.unit=""; $("panel").style.minHeight=""; S.openId=id; S.section=null; S.form=null; S.ipShown=false; $("sheet").classList.add("open"); drawPanel(); $("sheet").scrollTop=0;
   /* a card opens on the newest saved pictures, not on a list read minutes ago */
   if(WALL.cams && WALL.at && Date.now()-WALL.at>=60000) void loadWall();
   else if(WALL.cams && !WALL.nvrs && hasRecorder(S.vmap?.[id]?.k)) void loadNvrs(WALL.readId); }
-function closeUnit(){ VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
+function closeUnit(){ $("panel").dataset.unit=""; VEN.unit=null; VEN.id=null; VEN.vals={}; VEN.mail=null; CAMSET?.pause(); if(S.section) showCardSection(null,false); S.openId=null; S.form=null; S.ipShown=false; $("sheet").classList.remove("open"); pictures.panel(); }
 function steps(v){
   if(v.nm) return [v.why, "It counts in the field at the site mHelp gives, and shows on the map there. It is never counted as Down or Unknown.", "If that changes, tell James."];
   if(v.mhOnly) return v.place==="field"
@@ -3468,11 +3470,55 @@ function drawPanel(){
     h("section",{id:"unitPicture",hidden:true,"aria-label":"Camera picture"}),dg,holidayArea(v),toolsBar(v,sections,cb),
     !can ? h("p",{class:"note",text:S.canWhy || "Hand fixes are not available right now."}) : null,back,area];
 
+  const keep = P.dataset.unit===v.id ? keepPlace(P) : null;
   P.className="panel s-"+v.status;
+  P.dataset.unit=v.id;
   P.replaceChildren(h("div",{class:"phead"},h("div",null,h("span",{class:"pill s-"+v.status,text:stateWord(v)}),h("span",{id:"pictureEvidenceBadge",class:"pill s-issues",hidden:true,text:"VIDEO UNVERIFIED"}),h("h2",{id:"pname",text:v.name})),h("button",{class:"close",type:"button",onclick:closeUnit},"Close")),h("div",{class:"pbody"},body));
   pictures.panel();
   showCardSection(boxes.some(box=>box.id===S.section) ? S.section : null,false);
+  keep?.();
 }
+/* The reader's place on the open card, taken before a background redraw and put back after it (James, 30 Dec 2026:
+   "kicks me out of where i was"): how far down the card is scrolled, which folds are open, the box with the cursor and
+   anything typed and not yet saved. Matched by id, else by label and position, so a box the redraw took away is skipped. */
+function keepPlace(P){
+  const keys=list=>{ const seen=new Map(); return list.map(el=>{
+    const host=el.parentElement?.closest("[id]")?.id||"";
+    const name=el.id ? "#"+el.id : [el.tagName,el.getAttribute("aria-label")||"",el.getAttribute("name")||"",el.getAttribute("placeholder")||"",
+      el.tagName==="DETAILS" ? (el.querySelector(":scope>summary")?.textContent||"").slice(0,60) : "",host].join("|");
+    const n=(seen.get(name)||0)+1; seen.set(name,n); return name+"@"+n; }); };
+  const fields=()=>[...P.querySelectorAll("input:not([type=file]),textarea,select")];
+  const folds=()=>[...P.querySelectorAll("details")];
+  const of=fields(), fk=keys(of), od=folds(), dk=keys(od);
+  const typed=new Map(), open=new Map();
+  of.forEach((el,i)=>{
+    if(el.type==="checkbox" || el.type==="radio"){ if(el.checked!==el.defaultChecked) typed.set(fk[i],{checked:el.checked}); }
+    else if(el.tagName==="SELECT"){ if([...el.options].some(o=>o.selected!==o.defaultSelected)) typed.set(fk[i],{value:el.value}); }
+    else if(el.value!==el.defaultValue) typed.set(fk[i],{value:el.value});
+  });
+  // The card's own sections are opened and closed by showCardSection; only folds inside them are kept here, and only open ones.
+  od.forEach((el,i)=>{ if(el.open && el.parentElement?.id!=="cardSections") open.set(dk[i],true); });
+  const act=root.activeElement && P.contains(root.activeElement) ? root.activeElement : null;
+  const ai=act ? of.indexOf(act) : -1, actKey=ai>=0 ? fk[ai] : null;
+  const sel=act && typeof act.selectionStart==="number" ? [act.selectionStart,act.selectionEnd] : null;
+  const sheet=$("sheet"), top=sheet?.scrollTop||0, inner=P.scrollTop||0;
+  // Pictures and sections fill in a moment after a redraw. Hold the card's height until they have, so the scroll is not cut short.
+  clearTimeout(P._calm); P.style.minHeight=P.offsetHeight+"px";
+  return ()=>{
+    P._calm=setTimeout(()=>{ P.style.minHeight=""; },2000);
+    const nf=fields(), nk=keys(nf);
+    nf.forEach((el,i)=>{ const t=typed.get(nk[i]); if(!t) return;
+      if("checked" in t){ if(el.checked===el.defaultChecked) el.checked=t.checked; } else if(el.value===el.defaultValue) el.value=t.value; });
+    const nd=folds(), ndk=keys(nd);
+    nd.forEach((el,i)=>{ if(open.has(ndk[i]) && !el.open && el.parentElement?.id!=="cardSections") el.open=true; });
+    if(actKey){ const i=nk.indexOf(actKey); const el=i>=0 ? nf[i] : null;
+      if(el){ try{ el.focus({preventScroll:true}); if(sel && typeof el.setSelectionRange==="function") el.setSelectionRange(sel[0],sel[1]); }catch(_){} } }
+    if(sheet) sheet.scrollTop=top;
+    P.scrollTop=inner;
+  };
+}
+/* Every camera connected and recording on the unit's recorder, read over its COS certificate this session (Recorder video). */
+function recorderVerified(v){ try{ const p=WEP ? WEP.proof(v.k) : null; return !!(p && p.total>0 && p.up===p.total && p.rec); }catch(_){ return false; } }
 const FIELD = { place:"placement", site:"site", name:"name", ip:"IP", address:"address" };
 /* A hand fix as it reads on a card: an IP by its last part only, and Shop or Field in plain words. */
 const handValue = x => x.f==="ip" ? String(x.b||"") : x.f==="place" ? (x.b==="SHOP" ? "Shop" : x.b==="FIELD" ? "Field" : x.b) : x.b;
