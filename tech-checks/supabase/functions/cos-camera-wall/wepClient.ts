@@ -75,7 +75,7 @@ function call(conn: WepConn, path: string, init: RequestInit & { signal?: AbortS
 
 /** Signs in. At most one try per saved password, and only on to the next after a plain sign-in refusal. */
 export async function wepLogin(conn: WepConn, c: WepCreds): Promise<{ session: string | null; reason: string }> {
-  for (const password of c.passwords.slice(0, 2)) {
+  for (const password of c.passwords.slice(0, 3)) {
     const r = await call(conn, '/login', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: c.user, password, clientName: 'COS', authorizationToken: await token(c) }) });
     const j: any = await r.json().catch(() => null);
