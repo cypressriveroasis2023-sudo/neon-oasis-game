@@ -43,6 +43,7 @@ import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
 import {customerGoogleReady, customerPreview, customerRecent, customerSend} from './customerDownMail';
+import {mailWatchConnect, mailWatchStatus} from './mailWatch';
 import {readCheckNowPlan, followCheckNow, checkNowFailureIsQuiet, type CheckNowPlan} from './checkNowPlan';
 import {loadBoardFonts} from './cosBoard/boardFonts';
 import {vendorAccount, vendorAccountSet, vendorCameras, vendorCheck, vendorClose, vendorForm, vendorOpen, vendorPreview, vendorRecent, vendorSend, vendorTemplates, verifyVendorGmail} from './vendorRequest';
@@ -510,6 +511,8 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and verifies the signed-in person's Gmail.
       // Email the customer from a down unit's card (James, 19 Dec 2026). The server decides who may send (Owner or approved IT).
+      // Emails sent from Gmail show in Done so far once the Owner connects a mailbox read-only (James, 31 Dec 2026).
+      mailWatch: {status: () => mailWatchStatus(), connect: (google: {client: string; email: string}) => mailWatchConnect(google)},
       customer: {preview: (product: string) => customerPreview(product), send: (product: string, fingerprint: string, id: string, google?: {client: string; email: string} | null) => customerSend(product, fingerprint, id, google), ready: () => customerGoogleReady(),
         recent: (product: string) => customerRecent(product)},
       vendor: managerHost() ? {
