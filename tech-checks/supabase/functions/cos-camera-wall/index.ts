@@ -41,6 +41,7 @@ import { parseWepPilotKey, resolveWepTarget, wepPreflightReceipt } from './wepPi
 import { wepTrustAll, wepHttpClient } from './wepTls.ts';
 import { readCsr, makeCa, importCaKey, signRecorder } from './wepCert.ts';
 import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
+import { adminLogin, factoryName, onFactory, switchBody } from './wepFactory.ts';
 import { wepHealthRow } from './wepSweep.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
@@ -454,6 +455,52 @@ Deno.serve(async request => {
         ? 'The recorder is still showing its old certificate. Upload the COS certificate in its Certificates page, turn it on, then check again.'
         : 'The recorder did not answer. It may be offline or busy restarting its web service; try again in a minute.' });
     }
+  }
+
+  if (action === 'wep_factory') {
+    // Put the recorder's own factory web certificate back on (James, 31 Dec 2026 4:05 PM CT: "Yes" / "A"): COS's certificate
+    // broke customers' Avigilon phone app. look: read the web certificate list; switch: turn the factory one on.
+    // Owner and IT only (checked above). Strict TLS as for Recorder video; nothing else on the recorder is touched.
+    const step = String(body.step ?? ''), asked = String(body.unit ?? '').slice(0, 40);
+    if (!['look', 'switch'].includes(step) || asked.length < 3) return reply({ ok: false, error: 'Unknown request.' }, 400);
+    let target: Awaited<ReturnType<typeof resolveWepTarget>> = null;
+    try {
+      const { data: row, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: asked });
+      const key = !error && Array.isArray(row) && row.length === 1 ? parseWepPilotKey(row[0]) : null;
+      target = key ? await resolveWepTarget(db, key) : null;
+    } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
+    if (!target) return reply({ ok: false, unit: asked, error: 'COS has no current, confirmed address for this recorder.' }, 409);
+    const creds = wepCreds(n => Deno.env.get(n));
+    const client = await wepClientFor(db);
+    if (!creds || !client) return reply({ ok: false, error: 'COS is missing its recorder sign-in or certificate trust.' }, 503);
+    const host = target.host, unit = target.unitKey;
+    const f = (url: string, init: RequestInit) => fetch(url, { ...init, redirect: 'error', cache: 'no-store', client, signal: AbortSignal.timeout(20000) } as RequestInit);
+    let tokenA: string | null = null;
+    try {
+      const li = await adminLogin(f, host, creds.user, creds.passwords);
+      if (!li.token) return reply({ ok: false, unit, error: li.reason });
+      tokenA = li.token;
+      const r = await f('https://' + host + '/api/system/certs', { headers: { 'X-Jwt-Token': tokenA } });
+      const web = (await r.json().catch(() => null))?.web;
+      if (!r.ok || !web || typeof web !== 'object') return reply({ ok: false, unit, error: 'The recorder did not list its certificates (' + r.status + ').' });
+      const factory = factoryName(web);
+      if (!factory) return reply({ ok: false, unit, web: Object.keys(web), error: 'No factory certificate on this recorder.' });
+      if (onFactory(web, factory)) return reply({ ok: true, unit, done: 'already factory', web });
+      if (step === 'look') return reply({ ok: true, unit, factory, web });
+      try {
+        const p = await f('https://' + host + '/api/system/certs', { method: 'POST', headers: { 'X-Jwt-Token': tokenA, 'content-type': 'application/json' }, body: JSON.stringify(switchBody(web, factory)) });
+        await p.body?.cancel().catch(() => {});
+        if (!p.ok) return reply({ ok: false, unit, error: 'The recorder refused the change (' + p.status + ').' });
+      } catch { /* the recorder restarts its web server with the new certificate and drops this connection */ }
+      // Proof: COS's own strict TLS no longer reaches it, because the recorder now serves its factory certificate.
+      await new Promise(res => setTimeout(res, 4000));
+      for (let i = 0; i < 4; i++) {
+        try { const h = await f('https://' + host + '/api/system/ping', {}); await h.body?.cancel().catch(() => {}); }
+        catch (e) { if (/certificate|tls|handshake|UnknownIssuer|NotValidForName|CaUsedAsEndEntity/i.test(String((e as Error)?.message || e))) return reply({ ok: true, unit, done: 'switched to factory' }); }
+        await new Promise(res => setTimeout(res, 3000));
+      }
+      return reply({ ok: false, unit, error: 'Sent the change, but the recorder still shows the COS certificate.' });
+    } catch { return reply({ ok: false, unit, error: 'The recorder did not answer.' }); }
   }
 
   if (action === 'wep') {
