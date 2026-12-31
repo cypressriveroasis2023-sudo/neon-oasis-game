@@ -2,11 +2,12 @@
 import * as jose from 'npm:jose@6.2.12';
 import {parseSheetsAccount,readSheetsJson} from '../cos-operations-pages/googleSheets.ts';
 import {createPoPreflightHandler,inspectPoTracker,EXPECTED_ACCOUNT} from './preflight.mjs';
+import {PO_PREFLIGHT_CONFIG} from './commissioning-config.ts';
 const TOKEN='https://oauth2.googleapis.com/token';
 const READ_SCOPE='https://www.googleapis.com/auth/spreadsheets.readonly';
 const URL_=Deno.env.get('SUPABASE_URL')??'',SERVICE=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')??'',ANON=Deno.env.get('SUPABASE_ANON_KEY')??'';
-const WORKBOOK=Deno.env.get('COS_PO_TRACKER_WORKBOOK_ID')??'';
-const OWNER_EDITOR=Deno.env.get('COS_PO_TRACKER_OWNER_EMAIL')??''; // reviewed exact PO Tracker ID, never supplied by request.
+const WORKBOOK=PO_PREFLIGHT_CONFIG.workbookId;
+const OWNER_EDITOR=PO_PREFLIGHT_CONFIG.ownerEditorEmail; // reviewed exact fixed values from private bundle, never supplied by request.
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const get=(url:string,headers:Record<string,string>,signal:AbortSignal)=>fetch(url,{headers,signal,redirect:'error',cache:'no-store'});
 async function authenticate(token:string){
@@ -58,7 +59,7 @@ async function inspect(){
  });
 }
 const handler=createPoPreflightHandler({authenticate,inspect});
-const ALLOWED_ORIGIN=Deno.env.get('COS_PO_PREFLIGHT_ALLOWED_ORIGIN')??'';
+const ALLOWED_ORIGIN=PO_PREFLIGHT_CONFIG.allowedOrigin;
 Deno.serve(async req=>{
  const origin=req.headers.get('origin');
  if(origin&&(origin!==ALLOWED_ORIGIN||!/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?$/.test(ALLOWED_ORIGIN)))return new Response(null,{status:403,headers:{'Cache-Control':'no-store'}});
