@@ -152,10 +152,12 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb:not(.tv) .tabs .tab::before{${TILE(24, 8)}}
 #cosb .tabs #tabInvestigations[hidden]{display:none!important}
 #cosb .tabs #tabFoot,#cosb .tabs #tabMotion{display:none!important}
-#cosb .inv-sub{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 14px}
+#cosb .inv-sub{display:inline-flex;gap:4px;margin:2px 0 14px;padding:4px;border-radius:999px;border:1px solid #2b4672;background:#0a1830;max-width:100%}
 #cosb .inv-sub[hidden]{display:none}
-#cosb .inv-sub-btn{flex:1 1 0;white-space:nowrap;min-height:44px;padding:8px 14px;border:1px solid #46546a;border-radius:999px;background:#10151d;color:#d8e1ee;font:650 14.5px var(--body);cursor:pointer}
-#cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);border-color:transparent;color:var(--cos-gold-button-ink,#ffffff)}
+#cosb .inv-sub-btn{flex:0 0 auto;white-space:nowrap;min-height:38px;min-width:112px;padding:7px 18px;border:0;border-radius:999px;background:transparent;color:#b9c8d9;font:650 14px var(--body);cursor:pointer}
+#cosb .inv-sub-btn:hover{color:#fff}
+#cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);color:var(--cos-gold-button-ink,#ffffff);box-shadow:0 6px 18px -8px #4a86ff}
+@media(max-width:620px){#cosb .inv-sub{display:flex}#cosb .inv-sub-btn{flex:1 1 0;min-width:0}}
 #cosb .inv-sub-btn:focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
 #cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
 #cosb #tabInvestigations[data-count][data-urgent]::after{background:#e5243b;color:#fff}
