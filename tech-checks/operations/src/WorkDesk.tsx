@@ -6,6 +6,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './workDesk.css';
 import PoTrackerPreflightPanel from './PoTrackerPreflightPanel';
+import {PO_TRACKER_PREFLIGHT_COMMISSIONED} from './poTrackerPreflight';
 import {answerDeskHelp, cancelDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
 
 type Tab = 'jobs' | 'pos';
@@ -130,7 +131,7 @@ export default function WorkDesk({owner}: {owner: boolean}) {
             <label className='wd-box'><span>Why not (the tech sees this)</span><textarea rows={2} maxLength={300} value={reasons[p.id] ?? ''} onChange={e => setReasons(r => ({...r, [p.id]: e.target.value}))}/></label>
             <div className='wd-row'><button type='button' disabled={busy !== '' || (reasons[p.id] ?? '').trim().length < 3} onClick={() => void act('no:' + p.id, () => decideDeskPo(p.id, false, reasons[p.id] ?? ''), 'Declined. ' + p.who + ' sees why.').then(() => setDeclining(''))}>{busy === 'no:' + p.id ? 'Saving…' : 'Decline'}</button><button type='button' className='secondary' onClick={() => setDeclining('')}>Back</button></div>
           </div> : <div className='wd-row'>
-            {twoTap('yes:' + p.id, 'Approve', () => void act('yes:' + p.id, () => decideDeskPo(p.id, true), 'Approved. The PO number is on ' + p.who + '\u2019s phone.'), 'wd-gold')}
+            {PO_TRACKER_PREFLIGHT_COMMISSIONED ? <button type='button' className='secondary' disabled title='Legacy approval is held pending verified allocation'>Approve — held</button> : twoTap('yes:' + p.id, 'Approve', () => void act('yes:' + p.id, () => decideDeskPo(p.id, true), 'Approved. The PO number is on ' + p.who + '\u2019s phone.'), 'wd-gold')}
             <button type='button' className='secondary' disabled={busy !== ''} onClick={() => { setDeclining(p.id); setArm(''); }}>Decline</button>
           </div>}
         </li>)}</ul>}
