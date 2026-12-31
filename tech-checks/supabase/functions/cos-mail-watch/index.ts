@@ -33,7 +33,7 @@ async function who(token: string): Promise<{id: string; email: string} | null> {
 }
 async function cronOk(secret: string | null): Promise<boolean> {
   if (!secret || secret.length > 512) return false;
-  try { return (await rpc('verify_camera_health_cron_secret', {p_secret: secret})) === true; } catch { return false; }
+  try { return (await rpc('verify_camera_health_cron_secret', {candidate: secret})) === true; } catch { return false; }
 }
 
 /** Exchange the popup's one-use code; it must carry read access and a refresh token for a camerasonsite.com mailbox. */
