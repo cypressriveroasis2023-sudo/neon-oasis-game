@@ -17,7 +17,7 @@ export type DispatchPerson={id:string;role:'service'|'it'|'owner'|string;dispatc
 export type Appointment={id:string;jobId:string;recipientId:string;status:'scheduled'|'done'|'withdrawn';startUtc:string;};
 export type DispatchSource={day:string;revision:string;readAt:string;complete:boolean;verified:boolean;appointments:Appointment[];};
 export type DispatchPlan={day:string;version:string;source:DispatchSource;holiday:'working'|'closed'|'unknown';messages:DispatchMessage[];};
-export type DispatchConfig={enabled:boolean;timeCt?:string;revision:string;senderId:string;senderName:string;recipientIds:string[];approval:{approvedBy:string;approvedAt:string;planVersion:string;manifestHash:string;sourceRevision:string;configRevision:string};};
+export type DispatchConfig={enabled:boolean;timeCt?:string;revision:string;senderId:string;senderName:string;recipientIds:string[];approval:{approvedBy:string;approvedAt:string;reviewedReadAt:string;planVersion:string;manifestHash:string;sourceRevision:string;configRevision:string};};
 export type ClaimRequest={key:string;day:string;recipientId:string;kind:DispatchKind;jobId?:string;appointmentId?:string;messageVersion:string;bodyHash:string;planVersion:string;manifestHash:string;configRevision:string;sourceRevision:string;senderId:string;chars:number;segments:number;maxPerPersonDay:number;};
 export type ClaimReply={status:'claimed';claimId:string;recipientId:string;senderId:string;senderName:string}|{status:'duplicate';previous:'accepted'|'pending'|'unknown'|'rejected'}|{status:'blocked'};
 export type ProviderOutcome={status:'accepted';providerReceiptId:string}|{status:'rejected';providerCode:number}|{status:'unknown'};
@@ -34,11 +34,13 @@ const digest=async(s:string)=>Array.from(new Uint8Array(await crypto.subtle.dige
 const validId=(v:unknown):v is string=>typeof v==='string'&&ID.test(v);
 const validUUID=(v:unknown):v is string=>typeof v==='string'&&UUID.test(v);
 const bodyKey=(m:DispatchMessage)=>`${m.recipientId.toLowerCase()}|${m.kind}|${m.jobId??''}|${m.appointmentId??''}`;
-/** Bind approval to exact plans, source revision and configured sender/recipient scopes. */
+/** Bind approval to exact plans, source revision and configured sender/recipient scopes.
+ * The freshness timestamp is not content: a new exact-source read may verify the same reviewed
+ * revision without a morning click. The immutable review timestamp is validated separately. */
 export async function dispatchManifestHash(plan:DispatchPlan,config:Pick<DispatchConfig,'revision'|'senderId'|'senderName'|'recipientIds'|'timeCt'>){
  const appointments=plan.source.appointments.map(a=>[a.id,a.jobId,a.recipientId.toLowerCase(),a.status,a.startUtc]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
  const messages=plan.messages.map(m=>[bodyKey(m),m.version,m.words]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
- return digest(JSON.stringify([plan.day,plan.version,plan.holiday,plan.source.day,plan.source.revision,plan.source.readAt,plan.source.complete,plan.source.verified,appointments,config.revision,config.senderId.toLowerCase(),config.senderName,config.timeCt??DEFAULT_DISPATCH_CT,[...config.recipientIds.map(v=>v.toLowerCase())].sort(),messages]));
+ return digest(JSON.stringify([plan.day,plan.version,plan.holiday,plan.source.day,plan.source.revision,plan.source.complete,plan.source.verified,appointments,config.revision,config.senderId.toLowerCase(),config.senderName,config.timeCt??DEFAULT_DISPATCH_CT,[...config.recipientIds.map(v=>v.toLowerCase())].sort(),messages]));
 }
 function verdict(raw:unknown):ProviderOutcome{
  if(!raw||typeof raw!=='object')return {status:'unknown'};
@@ -66,8 +68,8 @@ export async function runScheduledDispatch(deps:DispatchDeps):Promise<DispatchRe
  const read=Date.parse(p.source.readAt), readSlot=centralSlot(new Date(read));if(!Number.isFinite(read)||read>deps.now.getTime()||deps.now.getTime()-read>MAX_AGE_MS||readSlot?.day!==slot.day||readSlot.minutes<minute)return stop('hold','source_stale');
  if(typeof c.senderName!=='string'||!validId(c.revision)||!validId(p.version)||!validId(p.source.revision)||!validUUID(c.senderId)||!senderFirstName(c.senderName)||!Array.isArray(c.recipientIds)||!c.recipientIds.length||c.recipientIds.length>3||!c.recipientIds.every(validUUID))return stop('hold','invalid_scope');
  const eligible=new Set(c.recipientIds.map(v=>v.toLowerCase()));if(eligible.size!==c.recipientIds.length||eligible.has(c.senderId.toLowerCase()))return stop('hold','invalid_scope');
- const a=c.approval,at=Date.parse(a?.approvedAt);
- if(!a||!validUUID(a.approvedBy)||a.approvedBy.toLowerCase()!==c.senderId.toLowerCase()||!Number.isFinite(at)||at<read||at>deps.now.getTime()||a.planVersion!==p.version||a.configRevision!==c.revision||a.sourceRevision!==p.source.revision||!SHA256.test(a.manifestHash))return stop('hold','approval_missing');
+ const a=c.approval,at=Date.parse(a?.approvedAt),reviewed=Date.parse(a?.reviewedReadAt);
+ if(!a||!validUUID(a.approvedBy)||a.approvedBy.toLowerCase()!==c.senderId.toLowerCase()||!Number.isFinite(at)||!Number.isFinite(reviewed)||reviewed>at||reviewed>read||at-reviewed>MAX_AGE_MS||at<deps.now.getTime()-8*86400_000||at>deps.now.getTime()||a.planVersion!==p.version||a.configRevision!==c.revision||a.sourceRevision!==p.source.revision||!SHA256.test(a.manifestHash))return stop('hold','approval_missing');
  if(!Array.isArray(p.messages)||p.messages.length>3*DISPATCH_MAX_MESSAGES_PER_PERSON||!Array.isArray(p.source.appointments)||p.source.appointments.length>200)return stop('hold','plan_unverified');
  // Validate shapes before hashing; malformed cross-project IDs never reach a claim.
  if(!p.messages.every(v=>v&&validUUID(v.recipientId)&&['summary','job','shop_plan'].includes(v.kind)&&validId(v.version)&&typeof v.words==='string'&&v.words.length<=1500&&(!v.jobId||validId(v.jobId))&&(!v.appointmentId||validId(v.appointmentId))))return stop('hold','plan_unverified');

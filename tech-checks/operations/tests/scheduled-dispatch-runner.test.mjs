@@ -15,7 +15,7 @@ function fixture(){
   {recipientId:service,kind:'summary',version:'sum1',words:'Fixture route: two appointments.'},
   {recipientId:service,kind:'job',jobId:'WO-1',appointmentId:'a1',version:'j1.1',words:'First fixture job: HOLD until access is verified.'},
   {recipientId:shop,kind:'shop_plan',version:'shop1',words:'Shop fixture plan: AM inventory, PM bench work.'}]};
- const config={enabled:true,revision:'c1',senderId:owner,senderName:'Fixture Owner',recipientIds:[service,shop],approval:{approvedBy:owner,approvedAt:`${day}T13:01:00Z`,planVersion:plan.version,sourceRevision:plan.source.revision,configRevision:'c1',manifestHash:''}};
+ const config={enabled:true,revision:'c1',senderId:owner,senderName:'Fixture Owner',recipientIds:[service,shop],approval:{approvedBy:owner,approvedAt:`${day}T13:01:00Z`,reviewedReadAt:`${day}T13:00:00Z`,planVersion:plan.version,sourceRevision:plan.source.revision,configRevision:'c1',manifestHash:''}};
  const people=[{id:service,role:'service',dispatchKind:'service',active:true,enrolled:true,availability:'working'}, {id:shop,role:'it',dispatchKind:'shop',active:true,enrolled:true,availability:'working'},{id:outsider,role:'owner',dispatchKind:'service',active:true,enrolled:true,availability:'working'}];
  const ledger=new Map(),claims=[],sends=[],finishes=[];
  const deps={now,config,plan,people,claim:async req=>{
@@ -28,7 +28,7 @@ function fixture(){
  },send:async req=>{sends.push(req);return{status:'accepted',providerReceiptId:`mock-receipt-${sends.length}`};},finish:async req=>{
   finishes.push(req);const entry=[...ledger.values()].find(v=>v.claimId===req.claimId);assert.ok(entry);entry.status=req.outcome.status;
  }};
- const approve=async()=>{config.approval.planVersion=plan.version;config.approval.sourceRevision=plan.source.revision;config.approval.configRevision=config.revision;config.approval.manifestHash=await dispatchManifestHash(plan,config);return deps;};
+ const approve=async()=>{config.approval.reviewedReadAt=plan.source.readAt;config.approval.planVersion=plan.version;config.approval.sourceRevision=plan.source.revision;config.approval.configRevision=config.revision;config.approval.manifestHash=await dispatchManifestHash(plan,config);return deps;};
  return {deps,config,plan,people,ledger,claims,sends,finishes,approve};
 }
 const onlyService=f=>{f.config.recipientIds=[service];f.plan.messages=f.plan.messages.filter(m=>m.recipientId===service);};
@@ -123,3 +123,10 @@ test('reviewed private planner output meets runner contract without converting t
  f.plan.version=preview.version;f.plan.messages=preview.messages;f.plan.source.appointments=source.appointments.map(x=>({id:x.appointmentId,jobId:x.workOrder,recipientId:x.recipientId,status:'scheduled',startUtc:x.start}));
  await f.approve();const r=await runScheduledDispatch(f.deps);assert.equal(r.status,'complete');assert.equal(f.sends.length,3);assert.match(f.sends[0].message,/HOLD/);assert.match(f.sends[1].message,/HOLD - DO NOT DEPART/);assert.match(f.sends[2].message,/not an mHelp job/);assert.equal(f.claims[2].jobId,undefined);
 });
+
+ test('exact prior-day review can be revalidated at 7AM without another owner click; changed source cannot',async()=>{
+ const f=fixture(); f.plan.source.readAt='2027-01-03T22:00:00Z';f.config.approval.approvedAt='2027-01-03T22:02:00Z';await f.approve();
+ assert.equal((await runScheduledDispatch(f.deps)).reason,'source_stale');
+ f.plan.source.readAt=`${day}T13:00:01Z`;assert.equal((await runScheduledDispatch(f.deps)).status,'complete');assert.equal(f.sends.length,4);
+ const g=fixture();g.plan.source.readAt='2027-01-03T22:00:00Z';g.config.approval.approvedAt='2027-01-03T22:02:00Z';await g.approve();g.plan.source.readAt=`${day}T13:00:01Z`;g.plan.source.revision='different';assert.equal((await runScheduledDispatch(g.deps)).reason,'approval_missing');assert.equal(g.sends.length,0);
+ });

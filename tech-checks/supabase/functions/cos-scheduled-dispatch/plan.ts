@@ -4,7 +4,7 @@ import {inspectTechText} from '../cos-tech-text/smsPolicy.ts';
 export type DispatchKind='service'|'swap'|'pickup'|'delivery'|'move'|'installation'|'inspection';
 export type DispatchPerson={id:string;name:string;role:'service'|'it';active:boolean;enrolled:boolean;pto:'working'|'off'|'unknown';teamId?:string;shopOnly?:boolean};
 export type Asset={productId:string;label:string;kind:'camera'|'stand'|'pole';power:'solar'|'110v'|'unknown';custody:'onsite'|'bring'|'remove'};
-export type DispatchJob={appointmentId:string;ticketId:string;workOrder:string;teamId:string;recipientId:string;version:string;start:string;end:string;kind:DispatchKind;status:'open'|'return'|'closed'|'cancelled'|'ready_billing'|'ready_ops'|'unverified';site:string;address:string;contact:{name:string;phone:string}|null;scope:string;reviewedSteps:string[];priorNotes:string[];assets:Asset[];power:'solar'|'110v'|'unknown';customerGo:'verified'|'missing'|'not_required'|'unknown';itRelease:'verified'|'missing'|'not_required'|'unknown';access:'verified'|'missing'|'unknown';billing:'customer_approved'|'nonbillable'|'review'|'unknown';loadout:string[];photoLink?:string;mapLink?:string;linksTechAccessible:boolean;privateEvidenceVerified:boolean;};
+export type DispatchJob={appointmentId:string;ticketId:string;workOrder:string;teamId:string;recipientId:string;version:string;start:string;end:string;kind:DispatchKind;status:'open'|'return'|'closed'|'cancelled'|'ready_billing'|'ready_ops'|'unverified';site:string;address:string;contact:{name:string;phone:string}|null;scope:string;reviewedSteps:string[];ticketHold?:boolean;priorNotes:string[];assets:Asset[];power:'solar'|'110v'|'unknown';customerGo:'verified'|'missing'|'not_required'|'unknown';itRelease:'verified'|'missing'|'not_required'|'unknown';access:'verified'|'missing'|'unknown';billing:'customer_approved'|'nonbillable'|'review'|'unknown';loadout:string[];photoLink?:string;mapLink?:string;linksTechAccessible:boolean;privateEvidenceVerified:boolean;};
 export type ShopPlan={recipientId:string;version:string;day:string;approved:boolean;units:string[];materials:string[];};
 export type PrivateDispatchSource={day:string;readAt:string;complete:boolean;latestReadOK:boolean;holiday:'working'|'off'|'unknown';approvedVersion:string;people:DispatchPerson[];appointments:DispatchJob[];shop?:ShopPlan;};
 export type DispatchMessage={recipientId:string;kind:'summary'|'job'|'shop_plan';jobId?:string;appointmentId?:string;version:string;words:string;recipientName:string;};
@@ -27,6 +27,7 @@ function checkedLink(value:string|undefined,kind:'photo'|'map'):boolean{
 const jobTime=(j:DispatchJob)=>fmt.format(new Date(j.start))+'-'+fmt.format(new Date(j.end));
 function jobEvidence(j:DispatchJob):string[]{
  const hold:string[]=[];
+ if(j.ticketHold===true)hold.push('Ticket explicitly held by Ops');
  if(j.access!=='verified')hold.push('Confirm site access before travelling');
  if(j.power==='unknown')hold.push('Confirm exact unit power and stand type');
  if(j.power==='110v'&&j.customerGo!=='verified')hold.push('Written customer GO missing');
@@ -41,7 +42,7 @@ function jobEvidence(j:DispatchJob):string[]{
 }
 function jobSourceOK(j:DispatchJob):boolean{
  const start=new Date(j.start),end=new Date(j.end);
- return !!j.privateEvidenceVerified&&ID.test(j.appointmentId)&&ID.test(j.ticketId)&&ID.test(j.workOrder)&&ID.test(j.teamId)&&UUID.test(j.recipientId)&&REV.test(j.version)&&
+ return !!j.privateEvidenceVerified&&(j.ticketHold===undefined||typeof j.ticketHold==='boolean')&&ID.test(j.appointmentId)&&ID.test(j.ticketId)&&ID.test(j.workOrder)&&ID.test(j.teamId)&&UUID.test(j.recipientId)&&REV.test(j.version)&&
   Number.isFinite(+start)&&Number.isFinite(+end)&&+end>+start&&plain(j.site,120)&&plain(j.address,180)&&plain(j.scope,420)&&
   (!j.contact||(plain(j.contact.name,80)&&phone(j.contact.phone)))&&Array.isArray(j.reviewedSteps)&&j.reviewedSteps.length>=1&&j.reviewedSteps.length<=7&&j.reviewedSteps.every(step=>plain(step,300))&&Array.isArray(j.priorNotes)&&j.priorNotes.length<=4&&j.priorNotes.every(n=>plain(n,180))&&
   Array.isArray(j.loadout)&&j.loadout.length<=10&&j.loadout.every(n=>plain(n,80))&&Array.isArray(j.assets)&&j.assets.length<=14&&j.assets.every(a=>ID.test(a.productId)&&plain(a.label,60)&&['camera','stand','pole'].includes(a.kind)&&['solar','110v','unknown'].includes(a.power)&&['onsite','bring','remove'].includes(a.custody))&&
@@ -79,10 +80,12 @@ function wordsFor(j:DispatchJob,hold:string[]):string{
  return head.join('\n');
 }
 /** Nothing is inferred from dates, names, a wall board, or unverified tickets. A known HOLD can be texted only after a complete private source and exact binding are verified. */
-export function buildDispatchPlan(source:PrivateDispatchSource,now:Date,sender:string):DispatchPreview{
+export function buildDispatchPlan(source:PrivateDispatchSource,now:Date,sender:string,mode:'execute'|'review'='execute'):DispatchPreview{
  const reasons:string[]=[],cards:DispatchCard[]=[],messages:DispatchMessage[]=[];
  const out:DispatchPreview={day:source.day,version:source.approvedVersion,sourceReady:false,reasons,cards,messages};
- if(!DAY.test(source.day)||!Number.isFinite(+now)||central(now)!==source.day||!source.complete||!source.latestReadOK||!REV.test(source.approvedVersion)||!Number.isFinite(Date.parse(source.readAt))||Date.parse(source.readAt)>+now||+now-Date.parse(source.readAt)>15*60*1000)reasons.push('Complete current private mHelp schedule and exact ticket evidence required.');
+ const requested=new Date(source.day+'T12:00:00Z'),today=new Date(Number.isFinite(+now)?central(now)+'T12:00:00Z':'');
+ const dayAllowed=mode==='review'?Number.isFinite(+requested)&&requested.toISOString().slice(0,10)===source.day&&+requested>=+today&&+requested<=+today+7*86400_000:central(now)===source.day;
+ if(!DAY.test(source.day)||!Number.isFinite(+now)||!dayAllowed||!source.complete||!source.latestReadOK||!REV.test(source.approvedVersion)||!Number.isFinite(Date.parse(source.readAt))||Date.parse(source.readAt)>+now||+now-Date.parse(source.readAt)>15*60*1000)reasons.push('Complete current private mHelp schedule and exact ticket evidence required.');
  if(source.holiday!=='working')reasons.push('Company holiday/workday state not confirmed working.');
  if(!Array.isArray(source.people)||!Array.isArray(source.appointments)||source.appointments.length>60){reasons.push('Source roster or complete appointment count missing.');return out;}
  if(source.people.some(p=>!UUID.test(p.id)||!plain(p.name,80)||!['service','it'].includes(p.role))||new Set(source.people.map(p=>p.id)).size!==source.people.length)reasons.push('Staff identity roster incomplete or duplicate.');

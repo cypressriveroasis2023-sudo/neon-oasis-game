@@ -1,5 +1,6 @@
 // Draft exact-day source boundary. Known GET contracts only, same injected quota-admitted token fetch
 // as cos-mhelp-schedule. No new endpoint registration, credential, public/TV change or live call.
+import {extractCanonicalTicketDescription,type CanonicalDescription} from './canonical.ts';
 import {centralDay,ticketStatus,jobKind} from '../cos-mhelp-schedule/index.ts';
 import {normalizeMhelpId,normalizeStatusId,projectStatusLabels} from '../cos-mhelp-ticket-census/project.ts';
 import type {DispatchJob,DispatchKind,DispatchPerson,PrivateDispatchSource,ShopPlan} from './plan.ts';
@@ -11,15 +12,18 @@ export type ExactCandidate={appointmentId:string;ticketId:string;workOrder:strin
 export type CandidateBatch={ok:true;day:string;readAt:string;revision:string;candidates:ExactCandidate[]}|{ok:false;day:string;reason:string};
 async function bounded(response:Response,limit=4194304):Promise<unknown>{if(!response.ok||!response.body)throw Error('read_failed');const reader=response.body.getReader();let size=0;const dec=new TextDecoder();let raw='';try{while(true){const c=await reader.read();if(c.done)break;size+=c.value.byteLength;if(size>limit)throw Error('read_too_large');raw+=dec.decode(c.value,{stream:true});}return JSON.parse(raw+dec.decode());}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}}
 /** Fetch only the current appointment set, dictionary, and exact associated ticket IDs. No raw ticket/notes/credentials are returned or retained. */
-export async function readExactCandidates(options:{portalId:string;now:Date;mhelpFetch:typeof fetch}):Promise<CandidateBatch>{
- const day=centralDay(options.now);const fail=(reason:string):CandidateBatch=>({ok:false,day:day.day,reason});
+export async function readExactCandidates(options:{portalId:string;now:Date;targetDay?:string;mhelpFetch:typeof fetch;collectCanonical?:(items:ReadonlyArray<{candidate:ExactCandidate;description:CanonicalDescription|null}>)=>void}):Promise<CandidateBatch>{
+ const today=centralDay(options.now);const target=options.targetDay??today.day;
+ const targetDate=new Date(target+'T12:00:00Z'),todayDate=new Date(today.day+'T12:00:00Z');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(target)||!Number.isFinite(+targetDate)||targetDate.toISOString().slice(0,10)!==target||+targetDate<+todayDate||+targetDate>+todayDate+7*86400_000)return {ok:false,day:today.day,reason:'target_day_unverified'};
+ const day=centralDay(targetDate);const fail=(reason:string):CandidateBatch=>({ok:false,day:day.day,reason});
  const portal=normalizeMhelpId(options.portalId);if(!portal)return fail('portal_unverified');const prefix='/portal/'+portal;
  const get=async(path:string,params?:Record<string,string>)=>{const url=new URL(API+prefix+path);for(const [k,v] of Object.entries(params||{}))url.searchParams.set(k,v);return bounded(await options.mhelpFetch(url.href,{method:'GET',headers:{Authorization:'Bearer saved',Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(25000)}));};
  try{
   const body=await get('/Appointments',{startDateUtc:day.startUtc,endDateUtc:day.endUtc,pageSize:'500',sort:'StartUtc'});if(!row(body)||!Number.isSafeInteger(body.totalRows)||Number(body.totalRows)<0||Number(body.totalRows)>maxRows)return fail('appointment_count_unverified');
   const sets=['results','Results','data','Data'].filter(k=>Array.isArray(body[k]));if(sets.length!==1)return fail('appointment_page_unverified');const appts=body[sets[0]] as unknown[];if(appts.length!==body.totalRows)return fail('appointment_page_incomplete');
   const dict=new Map(projectStatusLabels(await get('/ticketstatus')).map(r=>[r.statusId,r.label]));
-  const out:ExactCandidate[]=[];const seen=new Set<string>(),seenTickets=new Set<string>(),seenOrders=new Set<string>();
+  const out:ExactCandidate[]=[];const canonicalRows:Array<{candidate:ExactCandidate;description:CanonicalDescription|null}>=[];const seen=new Set<string>(),seenTickets=new Set<string>(),seenOrders=new Set<string>();
   for(const a of appts){if(!row(a))return fail('appointment_shape_unverified');const aid=normalizeMhelpId(a.id);if(!aid||seen.has(aid))return fail('appointment_identity_unverified');seen.add(aid);
    if(a.isDeleted===true||a.isHidden===true)continue;
    const tid=normalizeMhelpId(a.ticketId),team=normalizeMhelpId(a.teamId),start=typeof a.startUTC==='string'?Date.parse(a.startUTC):NaN,end=typeof a.endUTC==='string'?Date.parse(a.endUTC):NaN;
@@ -31,9 +35,13 @@ export async function readExactCandidates(options:{portalId:string;now:Date;mhel
    // Fingerprint only known exact provider fields, never persist raw data or infer field semantics.
    // Any changed appointment time, assignment, ticket status/scope must invalidate supervisor review.
    const fingerprint=await sha([aid,tid,workOrder,team,start,end,statusID,t.typeName,t.subject,t.summary,normalizeMhelpId(t.customerId),typeof a.subject==='string'?a.subject:null,typeof a.description==='string'?a.description:null]);
-   out.push({appointmentId:aid,ticketId:tid,workOrder,teamId:team,start:new Date(start).toISOString(),end:new Date(end).toISOString(),status,kind,fingerprint});
+   const candidate={appointmentId:aid,ticketId:tid,workOrder,teamId:team,start:new Date(start).toISOString(),end:new Date(end).toISOString(),status,kind,fingerprint};out.push(candidate);
+   if(options.collectCanonical)canonicalRows.push({candidate,description:extractCanonicalTicketDescription(t.summary)});
   }
-  out.sort((a,b)=>a.start.localeCompare(b.start)||a.appointmentId.localeCompare(b.appointmentId));return {ok:true,day:day.day,readAt:options.now.toISOString(),revision:await sha(out),candidates:out};
+  out.sort((a,b)=>a.start.localeCompare(b.start)||a.appointmentId.localeCompare(b.appointmentId));const revision=await sha(out);
+  // Explicit internal collector only, after complete exact source validation. Never part of candidate
+  // batch, wall projection, logs or client response. Parsed text is not independent authorization.
+  options.collectCanonical?.(canonicalRows);return {ok:true,day:day.day,readAt:options.now.toISOString(),revision,candidates:out};
  }catch{return fail('source_read_failed');}
 }
 /** Supervisor-reviewed private fields are never generated from the wall or inferred from free-form notes.

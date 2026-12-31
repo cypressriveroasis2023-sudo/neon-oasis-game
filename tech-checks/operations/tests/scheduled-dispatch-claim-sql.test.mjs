@@ -33,7 +33,7 @@ test('draft dedicated dispatch claim protects Owner review, exact manifest, atom
   const sign=async(id)=>{await role('authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);};
   const claim=async(p,v={},override={})=>{await db.exec('reset role');const args=claimArgs(p,v);for(const [idx,val] of Object.entries(override))args[Number(idx)]=val;return (await one('select app_private.cos_dispatch_claim_at_v1('+args.map((_,i)=>'$'+(i+1)).join(',')+') r',args)).r;};
   const finish=async(id,outcome='accepted',receipt='receipt-fixture',code=null)=>{await role('service_role');const r=(await one('select public.cos_scheduled_dispatch_finish_v1($1,$2,$3,$4) r',[id,outcome,receipt,code])).r;await db.exec('reset role');return r;};
-  const review=async(p,manifest=p.manifest,actor=owner)=>{await db.exec('reset role');return (await one('select app_private.cos_dispatch_review_at_v1($1,$2,$3,$4,true,$5) r',[actor,'c1',p.id,manifest,now])).r;};
+  const review=async(p,manifest=p.manifest,actor=owner,reviewAt=now)=>{await db.exec('reset role');return (await one('select app_private.cos_dispatch_review_at_v1($1,$2,$3,$4,true,$5) r',[actor,'c1',p.id,manifest,reviewAt])).r;};
   const stage=async(n,opts={})=>{await db.exec('reset role');const p={id:`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,version:'p'+n,source:'s'+n,manifest:hash(100+n)};
    await db.query('update app_private.cos_dispatch_plans_v1 set is_current=false where is_current');
    await db.query(`insert into app_private.cos_dispatch_plans_v1(id,dispatch_day,version,config_revision,source_revision,source_read_at,source_complete,source_verified,holiday,manifest_hash,is_current) values($1,$2,$3,'c1',$4,$5,true,true,'working',$6,true)`,[p.id,day,p.version,p.source,sourceRead,p.manifest]);
@@ -66,7 +66,10 @@ test('draft dedicated dispatch claim protects Owner review, exact manifest, atom
    assert.equal((await review(p,hash(999))).why,'source_or_manifest_unverified');
    await db.query("update app_private.cos_dispatch_people_v1 set team_id='99' where plan_id=$1 and recipient_id=$2",[p.id,tech]);assert.equal((await review(p)).why,'source_or_manifest_unverified');
    await db.query("update app_private.cos_dispatch_people_v1 set team_id='11' where plan_id=$1 and recipient_id=$2",[p.id,tech]);
-   assert.equal((await review(p)).enabled,true);
+   const earlier=`2026-12-30T22:00:00Z`;await db.query('update app_private.cos_dispatch_plans_v1 set source_read_at=$2 where id=$1',[p.id,earlier]);
+   await db.query('update app_private.cos_dispatch_staff_v1 set verified_at=$1',[earlier]);assert.equal((await review(p,p.manifest,owner,'2026-12-30T22:02:00Z')).enabled,true);
+   assert.equal((await claim(p)).why,'source_or_approval_changed');
+   await db.query('update app_private.cos_dispatch_plans_v1 set source_read_at=$2 where id=$1',[p.id,sourceRead]);
   });
   await t.test('claim refuses wrong sender/hash, missing prior route, stale window, PTO/holiday, wrong role/duplicate phone',async()=>{
    assert.equal((await claim(p,job)).why,'prior_message_unconfirmed');

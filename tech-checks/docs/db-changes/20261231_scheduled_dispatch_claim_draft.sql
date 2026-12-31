@@ -46,9 +46,10 @@ create table app_private.cos_dispatch_plans_v1(
  holiday text not null check(holiday in ('working','closed','unknown')),
  manifest_hash text not null check(manifest_hash ~ '^[a-f0-9]{64}$'),
  is_current boolean not null default false,
- approved_by uuid, approved_at timestamptz,
+ approved_by uuid, approved_at timestamptz, reviewed_read_at timestamptz,
  unique(dispatch_day,version),
- check((approved_by is null)=(approved_at is null))
+ check((approved_by is null)=(approved_at is null) and (approved_at is null)=(reviewed_read_at is null)),
+ check(reviewed_read_at is null or reviewed_read_at<=approved_at)
 );
 create unique index cos_dispatch_current_day_v1 on app_private.cos_dispatch_plans_v1(dispatch_day) where is_current;
 alter table app_private.cos_dispatch_config_v1 add foreign key(current_plan_id) references app_private.cos_dispatch_plans_v1(id);
@@ -125,13 +126,14 @@ create trigger cos_dispatch_receipt_immutable_v1 before update or delete on app_
 
 -- Private preflight: full working recipient plan, exact team binding, complete appointment card set.
 -- This is not a substitute for the private mHelp source/manifest verification, which is unimplemented.
-create function app_private.cos_dispatch_plan_ok_v1(p_plan uuid,p_revision text,p_now timestamptz) returns boolean
+create function app_private.cos_dispatch_plan_ok_v1(p_plan uuid,p_revision text,p_now timestamptz,p_review boolean) returns boolean
 language sql stable set search_path='' as $$
  select exists(select 1 from app_private.cos_dispatch_plans_v1 p where p.id=p_plan and p.config_revision=p_revision
    and p.is_current and p.source_complete and p.source_verified and p.holiday='working'
-   and p.dispatch_day=(p_now at time zone 'America/Chicago')::date
    and p.source_read_at between p_now-interval '15 minutes' and p_now
-   and (p.source_read_at at time zone 'America/Chicago') >= p.dispatch_day+(select time_ct from app_private.cos_dispatch_config_v1 where singleton))
+   and ((p_review and p.dispatch_day between (p_now at time zone 'America/Chicago')::date and (p_now at time zone 'America/Chicago')::date+7)
+     or (not p_review and p.dispatch_day=(p_now at time zone 'America/Chicago')::date
+       and (p.source_read_at at time zone 'America/Chicago') >= p.dispatch_day+(select time_ct from app_private.cos_dispatch_config_v1 where singleton))))
  and (select count(*) from app_private.cos_dispatch_staff_v1 where config_revision=p_revision) between 1 and 3
  and not exists(select 1 from app_private.cos_dispatch_staff_v1 b where b.config_revision=p_revision
    and not exists(select 1 from app_private.cos_dispatch_people_v1 r where r.plan_id=p_plan and r.recipient_id=b.recipient_id and r.kind=b.kind and r.team_id=b.team_id))
@@ -162,9 +164,9 @@ begin
  if p_enabled is false then update app_private.cos_dispatch_config_v1 set enabled=false where singleton; return jsonb_build_object('ok',true,'enabled',false); end if;
  if p_enabled is not true or not c.release_ready then return jsonb_build_object('ok',false,'why','release_not_ready'); end if;
  select * into p from app_private.cos_dispatch_plans_v1 where id=p_plan for share;
- if p.id is null or p.manifest_hash is distinct from p_manifest_hash or not app_private.cos_dispatch_plan_ok_v1(p_plan,c.revision,p_now) then return jsonb_build_object('ok',false,'why','source_or_manifest_unverified'); end if;
+ if p.id is null or p.manifest_hash is distinct from p_manifest_hash or not app_private.cos_dispatch_plan_ok_v1(p_plan,c.revision,p_now,true) then return jsonb_build_object('ok',false,'why','source_or_manifest_unverified'); end if;
  if p.approved_by is not null and (p.approved_by<>p_actor or p.approved_at>p_now) then return jsonb_build_object('ok',false,'why','approval_changed'); end if;
- update app_private.cos_dispatch_plans_v1 set approved_by=p_actor,approved_at=p_now where id=p_plan;
+ update app_private.cos_dispatch_plans_v1 set approved_by=p_actor,approved_at=p_now,reviewed_read_at=p.source_read_at where id=p_plan;
  update app_private.cos_dispatch_config_v1 set enabled=true,current_plan_id=p_plan,approved_by=p_actor,approved_at=p_now where singleton;
  return jsonb_build_object('ok',true,'enabled',true,'planVersion',p.version,'manifestHash',p.manifest_hash);
 end $$;
@@ -189,8 +191,8 @@ begin
  if not c.enabled or not c.release_ready or c.revision is distinct from p_config_revision or c.sender_id is distinct from p_sender or c.approved_by is distinct from p_sender or not app_private.cos_tech_text_active_owner_v1(p_sender) then return jsonb_build_object('status','blocked','why','disabled_or_sender_unverified'); end if;
  at_ct:=p_now at time zone 'America/Chicago';
  if at_ct::date<>p_day or extract(isodow from at_ct)>5 or at_ct < p_day+c.time_ct or at_ct >= p_day+c.time_ct+interval '15 minutes' then return jsonb_build_object('status','blocked','why','outside_weekday_slot'); end if;
- select * into p from app_private.cos_dispatch_plans_v1 where id=c.current_plan_id for share;
- if p.id is null or p.version is distinct from p_plan_version or p.manifest_hash is distinct from p_manifest_hash or p.source_revision is distinct from p_source_revision or p.dispatch_day<>p_day or p.approved_by is distinct from p_sender or p.approved_at is null or p.approved_at<p.source_read_at or p.approved_at>p_now or not app_private.cos_dispatch_plan_ok_v1(p.id,c.revision,p_now) then return jsonb_build_object('status','blocked','why','source_or_approval_changed'); end if;
+ select * into p from app_private.cos_dispatch_plans_v1 where dispatch_day=p_day and is_current for share;
+ if p.id is null or p.version is distinct from p_plan_version or p.manifest_hash is distinct from p_manifest_hash or p.source_revision is distinct from p_source_revision or p.dispatch_day<>p_day or p.approved_by is distinct from p_sender or p.approved_at is null or p.reviewed_read_at is null or p.reviewed_read_at>p.approved_at or p.reviewed_read_at>p.source_read_at or p.approved_at-p.reviewed_read_at>interval '15 minutes' or p.approved_at<p_now-interval '8 days' or p.approved_at>p_now or not app_private.cos_dispatch_plan_ok_v1(p.id,c.revision,p_now,false) then return jsonb_build_object('status','blocked','why','source_or_approval_changed'); end if;
  select * into m from app_private.cos_dispatch_messages_v1 where plan_id=p.id and recipient_id=p_recipient and kind=p_kind and job_id=j and appointment_id=a for share;
  if m.plan_id is null or m.version is distinct from p_message_version or m.body_hash is distinct from p_body_hash or m.chars is distinct from p_chars or m.segments is distinct from p_segments then return jsonb_build_object('status','blocked','why','message_not_approved'); end if;
  select * into person from app_private.cos_dispatch_people_v1 where plan_id=p.id and recipient_id=p_recipient for share;
@@ -263,7 +265,7 @@ alter table app_private.cos_dispatch_messages_v1 enable row level security;
 alter table app_private.cos_dispatch_attempts_v1 enable row level security;
 alter table app_private.cos_dispatch_receipts_v1 enable row level security;
 revoke all on app_private.cos_dispatch_config_v1,app_private.cos_dispatch_staff_v1,app_private.cos_dispatch_plans_v1,app_private.cos_dispatch_people_v1,app_private.cos_dispatch_appointments_v1,app_private.cos_dispatch_messages_v1,app_private.cos_dispatch_attempts_v1,app_private.cos_dispatch_receipts_v1 from public,anon,authenticated,service_role;
-revoke all on function app_private.cos_dispatch_append_only_v1(),app_private.cos_dispatch_plan_ok_v1(uuid,text,timestamptz),app_private.cos_dispatch_review_at_v1(uuid,text,uuid,text,boolean,timestamptz),app_private.cos_dispatch_claim_at_v1(text,date,uuid,text,text,text,text,text,text,text,text,text,uuid,integer,integer,timestamptz) from public,anon,authenticated,service_role;
+revoke all on function app_private.cos_dispatch_append_only_v1(),app_private.cos_dispatch_plan_ok_v1(uuid,text,timestamptz,boolean),app_private.cos_dispatch_review_at_v1(uuid,text,uuid,text,boolean,timestamptz),app_private.cos_dispatch_claim_at_v1(text,date,uuid,text,text,text,text,text,text,text,text,text,uuid,integer,integer,timestamptz) from public,anon,authenticated,service_role;
 revoke all on function public.cos_scheduled_dispatch_review_v1(text,uuid,text,boolean),public.cos_scheduled_dispatch_claim_v1(text,date,uuid,text,text,text,text,text,text,text,text,text,uuid,integer,integer),public.cos_scheduled_dispatch_finish_v1(uuid,text,text,integer) from public,anon,authenticated,service_role;
 grant execute on function public.cos_scheduled_dispatch_review_v1(text,uuid,text,boolean) to authenticated;
 grant execute on function public.cos_scheduled_dispatch_claim_v1(text,date,uuid,text,text,text,text,text,text,text,text,text,uuid,integer,integer),public.cos_scheduled_dispatch_finish_v1(uuid,text,text,integer) to service_role;
