@@ -19,7 +19,7 @@ export type WepCamera = { id: string; name: string; state: string; active: boole
 export type WepMedia = { bytes: Uint8Array; type: string; meta: Record<string, unknown> };
 export type WepResult = { status: number; json?: Record<string, unknown>; media?: WepMedia };
 
-const ACC_USER = 'avigilon_username', ACC_PASSWORDS = ['avigilon_password', 'avigilon_password_2'];
+const ACC_USER = 'avigilon_username', ACC_PASSWORDS = ['avigilon_password', 'avigilon_password_2', 'avigilon_password_3'];
 const LIVE_MS = 6000, MAX_LIVE = 6e6, MAX_CLIP = 16e6, MAX_JPEG = 3e6, MAX_DAYS = 30;
 
 /** Credentials, or null when anything is missing or not a bare value. Never returns why in terms of the value. */
@@ -75,7 +75,7 @@ function call(conn: WepConn, path: string, init: RequestInit & { signal?: AbortS
 
 /** Signs in. At most one try per saved password, and only on to the next after a plain sign-in refusal. */
 export async function wepLogin(conn: WepConn, c: WepCreds): Promise<{ session: string | null; reason: string }> {
-  for (const password of c.passwords.slice(0, 2)) {
+  for (const password of c.passwords.slice(0, 3)) {
     const r = await call(conn, '/login', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ username: c.user, password, clientName: 'COS', authorizationToken: await token(c) }) });
     const j: any = await r.json().catch(() => null);
