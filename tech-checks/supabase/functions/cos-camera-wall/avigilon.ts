@@ -101,7 +101,7 @@ async function units(db: any) {
 /** Cron: a new picture of every camera of every online Sniper and CAM V. */
 export async function avigilonRun(db: any, budgetMs = 100_000) {
   const user = Deno.env.get('avigilon_username') ?? '';
-  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2'), Deno.env.get('avigilon_password_3')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
   if (!user || !pws.length) return { ok: false, error: 'no stored Avigilon login' };
   const list = await units(db);
   let state: State;
@@ -210,7 +210,7 @@ export async function avigilonWallAll(db: any, backup: (db: any, direct: Set<num
 export async function avigilonSnap(db: any, device: number, port: number): Promise<{ ok: boolean; error?: string; url?: string | null; at?: string; taken?: number }> {
   if (!(device > 0) || !(port === 0 || AV_PORTS.includes(port))) return { ok: false, error: 'Not a Sniper or CAM V camera.' };
   const user = Deno.env.get('avigilon_username') ?? '';
-  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
+  const pws = [Deno.env.get('avigilon_password'), Deno.env.get('avigilon_password_2'), Deno.env.get('avigilon_password_3')].filter((x, i, a): x is string => !!x && a.indexOf(x) === i);
   if (!user || !pws.length) return { ok: false, error: 'COS has no stored Avigilon login.' };
   const { data: d } = await db.from('camera_devices').select('id,public_ip,device_model,device_type,do_not_use').eq('id', device).maybeSingle();
   if (!d || !(d.device_model === 'Sniper' || d.device_type === 'CAMV') || d.do_not_use === true || !/^\d{1,3}(\.\d{1,3}){3}$/.test(String(d.public_ip ?? '')))

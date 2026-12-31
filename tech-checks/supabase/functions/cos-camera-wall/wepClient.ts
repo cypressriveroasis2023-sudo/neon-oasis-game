@@ -19,7 +19,7 @@ export type WepCamera = { id: string; name: string; state: string; active: boole
 export type WepMedia = { bytes: Uint8Array; type: string; meta: Record<string, unknown> };
 export type WepResult = { status: number; json?: Record<string, unknown>; media?: WepMedia };
 
-const ACC_USER = 'avigilon_username', ACC_PASSWORDS = ['avigilon_password', 'avigilon_password_2'];
+const ACC_USER = 'avigilon_username', ACC_PASSWORDS = ['avigilon_password', 'avigilon_password_2', 'avigilon_password_3'];
 const LIVE_MS = 6000, MAX_LIVE = 6e6, MAX_CLIP = 16e6, MAX_JPEG = 3e6, MAX_DAYS = 30;
 
 /** Credentials, or null when anything is missing or not a bare value. Never returns why in terms of the value. */
