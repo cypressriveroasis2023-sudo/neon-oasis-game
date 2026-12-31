@@ -1,4 +1,4 @@
-# 2026-12-31 — COS Health read, nightly job-log clean-up, four pilot tools retired
+# 2026-12-31 — COS Health read, nightly job-log clean-up, nine idle test tools retired
 
 Project: Tech Check `goqrnolcvqnirjmzaeyk`
 On James's go-ahead ("Yes" to the cleanup, 31 Dec 2026, 6:11 AM CT). No existing job, schedule or command was changed.
@@ -37,6 +37,27 @@ active cron job, no app code. An exact copy of each (5 files apiece) was saved b
 They now answer 410 and require a sign-in. The six `cos-058-*` cron jobs that pointed at them were already off and
 are left as they were.
 
+## 4. Five more idle one-off functions retired (410 stubs, no copies)
+
+On James's "A" (31 Dec 2026, 7:40 AM CT): switch them off without keeping copies.
+
+`cos-cam-motion-on-20261213`, `cos-helios-motion-rollout-20261213`, `holiday-schedule-lab-test`,
+`cos-waltrip-camv008-outage`, `camera-inventory-seed`.
+
+Each could change something if called with the scheduler secret (a camera's motion setting, a lab camera's schedule,
+one customer email, and for `camera-inventory-seed` the whole device list as it stood in September). None had a call
+in the 7 days of function logs, an active cron job or a line of app code. Each now answers 410 and requires a
+sign-in. What they did is covered by tools in the app: the unit card's Camera settings (with its own log and Undo),
+the Holiday calendar's practice run, and Email the customer. Their source was not saved and is not in this repo, so
+they cannot be put back as they were.
+
+## 5. COS Health page
+
+Screen and function source are in this repo (`CosHealthDesk.tsx`, `cosHealth.ts`, `supabase/functions/cos-health/`).
+`cos-health` v1 is deployed from that folder (repo = deployed, verify_jwt off, checks the caller's own sign-in:
+active Owner or IT, read only). Rollback of the page is a revert of the merge of PR #1135; the function and the SQL
+read can stay, or go with the lines below.
+
 ## Rollback
 
 ```sql
@@ -45,4 +66,4 @@ drop function if exists public.cos_job_health_v1();
 ```
 
 The purged log rows cannot be put back (they were run history only). The four pilot functions can be redeployed
-from the saved copies.
+from the saved copies. The five in section 4 cannot.
