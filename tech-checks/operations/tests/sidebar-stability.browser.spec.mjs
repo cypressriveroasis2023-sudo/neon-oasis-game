@@ -1,10 +1,25 @@
 import {test,expect} from '@playwright/test';
 import {mountFleet} from './fleet-dashboard-fixtures.mjs';
 
-for (const it of [true,false]) test(`${it?'IT':'Owner'} sidebar stays still during Fleet refresh`,async({page},info)=>{
+for (const it of [true,false]) test(`${it?'IT sidebar':'Owner tray'} stays still during Fleet refresh`,async({page},info)=>{
   const {app,state}=await mountFleet(page,it,{advancingClock:true,...(it?{productionTechnicianUserId:'00000000-0000-4000-8000-000000000010'}:{})});
   const mobile=page.viewportSize().width<=700;
   const sidebar=app.locator('.operations-sidebar');
+  if(!it){
+    // 31 Dec 2026: the Owner's menu is the tray across the top at every width; the side menu and phone bar stand down.
+    // The same promise as before: nothing in it moves while the Fleet board refreshes underneath.
+    await expect(sidebar).toBeHidden();
+    const tray=app.locator('.cos-tray');await expect(tray).toBeVisible();
+    await app.locator('body').evaluate(()=>document.fonts.ready);
+    const shot=()=>tray.evaluate(el=>({box:el.getBoundingClientRect().toJSON(),tabs:[...el.querySelectorAll('button')].map(x=>[x.textContent,x.getBoundingClientRect().toJSON()])}));
+    const before=await shot();
+    await page.clock.runFor(35000);
+    expect(await shot()).toEqual(before);
+    expect(state.calls.every(call=>call.method==='GET')).toBe(true);
+    expect(state.errors).toEqual([]);
+    await tray.screenshot({path:info.outputPath('stable-tray.png')});
+    return;
+  }
   if(mobile){
     await expect(sidebar).toBeHidden();
     const logo=app.locator('.company-mobile-brand .cos-company-logo');

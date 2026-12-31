@@ -82,24 +82,24 @@ export const TECH_TEXT_PICKS: Array<{label: string; text: string; for: 'it' | 's
 ];
 
 const CSS = `
-.ttx-back{position:fixed;inset:0;z-index:9500;background:rgba(2,8,20,.72);display:flex;align-items:flex-end;justify-content:center;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-.ttx{background:#0a1b33;color:#fff;border:1px solid rgba(74,134,255,.45);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 0 0 1px rgba(227,38,45,.25),0 -10px 40px rgba(0,0,0,.5)}
+.ttx-back{position:fixed;inset:0;z-index:9500;background:rgba(7,6,6,.72);display:flex;align-items:flex-end;justify-content:center;font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.ttx{background:#131211;color:#fff;border:1px solid rgba(212,175,55,.45);border-radius:18px 18px 0 0;width:100%;max-width:560px;max-height:92vh;overflow:auto;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 0 0 1px rgba(227,38,45,.25),0 -10px 40px rgba(0,0,0,.5)}
 @media(min-width:700px){.ttx-back{align-items:center}.ttx{border-radius:18px}}
-.ttx h2{margin:0 0 4px;font-size:20px}.ttx p{margin:0 0 12px;color:#c9d6ee}
-.ttx-close{float:right;background:none;border:1px solid #3d5c85;color:#fff;border-radius:999px;width:36px;height:36px;font-size:20px;line-height:1;cursor:pointer}
+.ttx h2{margin:0 0 4px;font-size:20px}.ttx p{margin:0 0 12px;color:#e0ddd7}
+.ttx-close{float:right;background:none;border:1px solid #8a6d1b;color:#fff;border-radius:999px;width:36px;height:36px;font-size:20px;line-height:1;cursor:pointer}
 .ttx-label{display:block;font-weight:600;margin:14px 0 6px}
 .ttx-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.ttx-person{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#12284a;color:#fff;border:2px solid #2a4a78;border-radius:12px;padding:10px 12px;cursor:pointer;min-height:56px}
-.ttx-person small{color:#9fb4d8}.ttx-person[aria-pressed=true]{border-color:#7fb0ff;background:#173f8f;box-shadow:0 0 0 2px rgba(127,176,255,.35)}
+.ttx-person{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:#1c1b19;color:#fff;border:2px solid #4d4631;border-radius:12px;padding:10px 12px;cursor:pointer;min-height:56px}
+.ttx-person small{color:#c5bfb2}.ttx-person[aria-pressed=true]{border-color:#f2d680;background:#a88420;box-shadow:0 0 0 2px rgba(242,214,128,.35)}
 .ttx-picks{display:flex;flex-wrap:wrap;gap:6px}
-.ttx-pick{background:#061022;color:#dbe6fb;border:1px solid #3d5c85;border-radius:999px;padding:7px 12px;cursor:pointer;font-size:14px}
-.ttx textarea{width:100%;box-sizing:border-box;min-height:110px;background:#061022;color:#fff;border:1px solid #5b86c9;border-radius:12px;padding:10px 12px;font:inherit;resize:vertical}
-.ttx-count{text-align:right;color:#9fb4d8;font-size:13px;margin-top:4px}.ttx-count.over{color:#ff8a8f}
-.ttx-send{display:block;width:100%;margin-top:14px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;cursor:pointer}
+.ttx-pick{background:#0c0c0b;color:#f4f0e2;border:1px solid #8a6d1b;border-radius:999px;padding:7px 12px;cursor:pointer;font-size:14px}
+.ttx textarea{width:100%;box-sizing:border-box;min-height:110px;background:#0c0c0b;color:#fff;border:1px solid #b8962e;border-radius:12px;padding:10px 12px;font:inherit;resize:vertical}
+.ttx-count{text-align:right;color:#c5bfb2;font-size:13px;margin-top:4px}.ttx-count.over{color:#ff8a8f}
+.ttx-send{display:block;width:100%;margin-top:14px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420);color:#0a0a0a;border:0;border-radius:12px;padding:14px;font-size:17px;font-weight:700;cursor:pointer}
 .ttx-send:disabled{opacity:.5;cursor:default}
-.ttx-say{margin-top:12px;padding:10px 12px;border-radius:10px;background:#12284a}.ttx-say.ok{border-left:4px solid #3fcf7a}.ttx-say.bad{border-left:4px solid #e3262d}
+.ttx-say{margin-top:12px;padding:10px 12px;border-radius:10px;background:#1c1b19}.ttx-say.ok{border-left:4px solid #3fcf7a}.ttx-say.bad{border-left:4px solid #e3262d}
 .ttx-say ul{margin:6px 0 0;padding-left:18px}
-.ttx-recent{margin-top:16px;color:#9fb4d8;font-size:13px}.ttx-recent li{margin:2px 0}
+.ttx-recent{margin-top:16px;color:#c5bfb2;font-size:13px}.ttx-recent li{margin:2px 0}
 `;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...kids: Array<Node | string | null>): HTMLElementTagNameMap[K] {

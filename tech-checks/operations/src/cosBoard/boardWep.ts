@@ -18,13 +18,13 @@ export const WEP_CSS = `
 .wep .wep-cam{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);margin-bottom:10px}
 .wep .wep-top{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 .wep .wep-name{font-weight:800;color:#ffffff}
-.wep .wep-state{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);color:#c9d3e0}
+.wep .wep-state{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);color:#dad7cf}
 .wep .wep-state.ok{background:rgba(46,204,113,.18);color:#5fdc93}.wep .wep-state.bad{background:rgba(231,76,60,.2);color:#ff8a7d}
 .wep .wep-rec{font-size:13px;opacity:.85;margin:3px 0 8px}
 .wep .wep-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
-.wep .wep-row button{min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(74,134,255,.45);background:rgba(74,134,255,.14);color:#ffffff;font:inherit;font-weight:700;cursor:pointer}
+.wep .wep-row button{min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(212,175,55,.45);background:rgba(212,175,55,.14);color:#ffffff;font:inherit;font-weight:700;cursor:pointer}
 .wep .wep-row button:disabled{opacity:.5;cursor:default}
-.wep .wep-row input,.wep .wep-row select{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #3d5c85;background:#0a1b33;color:#ffffff;font:inherit}
+.wep .wep-row input,.wep .wep-row select{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #8a6d1b;background:#131211;color:#ffffff;font:inherit}
 .wep .wep-out{margin-top:8px}
 .wep .wep-out img,.wep .wep-out video{display:block;width:100%;max-height:60vh;border-radius:10px;background:#000;object-fit:contain}
 .wep .wep-cap{font-size:12.5px;opacity:.78;margin-top:4px}
@@ -33,12 +33,12 @@ export const WEP_CSS = `
 .wep .wep-ev li{font-size:13.5px;font-variant-numeric:tabular-nums}
 .wep .wep-steps{list-style:none;margin-top:6px;margin-bottom:4px;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;counter-reset:ws}
 .wep .wep-steps>li{counter-increment:ws;position:relative;padding:10px 12px 10px 44px;border-radius:10px;background:rgba(255,255,255,.04);font-size:14px;line-height:1.45}
-.wep .wep-steps>li::before{content:counter(ws);position:absolute;left:12px;top:10px;width:22px;height:22px;border-radius:50%;background:#2a5fc4;color:#fff;font-weight:800;font-size:12.5px;display:grid;place-items:center}
+.wep .wep-steps>li::before{content:counter(ws);position:absolute;left:12px;top:10px;width:22px;height:22px;border-radius:50%;background:#d4af37;color:#0a0a0a;font-weight:800;font-size:12.5px;display:grid;place-items:center}
 .wep .wep-steps>li.done::before{content:'\\2713';background:#1f9d55}
 .wep .wep-ip{font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
 .wep .wep-ok{font-size:13.5px;color:#5fdc93;margin-top:6px}
-.wep a.wep-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(74,134,255,.45);background:rgba(74,134,255,.14);color:#fff;font-weight:700;text-decoration:none}
-.wep .wep-file{min-height:40px;width:100%;max-width:100%;min-width:0;color:#c9d3e0;font:inherit}
+.wep a.wep-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(212,175,55,.45);background:rgba(212,175,55,.14);color:#fff;font-weight:700;text-decoration:none}
+.wep .wep-file{min-height:40px;width:100%;max-width:100%;min-width:0;color:#dad7cf;font:inherit}
 @media (max-width:560px){ .wep .wep-row button{flex:1 1 40%} .wep .wep-row input{flex:1 1 100%} }
 `;
 

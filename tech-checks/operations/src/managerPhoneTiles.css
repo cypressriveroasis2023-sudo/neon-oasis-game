@@ -2,24 +2,24 @@
    (tech-checks/start-here/style.css): two across, the job's own icon with its colour lit behind it.
    Looks only. The colour is the tile's, never a status. */
 #root#root .operations-shell .manager-phone{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:44rem;padding:16px 14px 18px;border-radius:22px;
-  border:1px solid rgba(47,211,166,.26);background:radial-gradient(120% 70% at 0% 0%,rgba(47,211,166,.12),transparent 60%),linear-gradient(180deg,#121722,#0b0e14)}
+  border:1px solid rgba(47,211,166,.26);background:radial-gradient(120% 70% at 0% 0%,rgba(47,211,166,.12),transparent 60%),linear-gradient(180deg,#100f0e,#090909)}
 #root#root .operations-shell .manager-phone > :not(.manager-phone-tile){grid-column:1/-1}
 #root#root .operations-shell .manager-phone .manager-phone-kicker{margin:2px 0 -6px;font:800 12.5px/1 system-ui,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#7fe8c8}
-#root#root .operations-shell .manager-phone h2{margin:0 0 4px;font:850 clamp(1.55rem,6.6vw,2.05rem)/1.12 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f6f7fa}
-#root#root .operations-shell .manager-phone :is(p,div[role='alert'] p){color:#c9d6e6}
+#root#root .operations-shell .manager-phone h2{margin:0 0 4px;font:850 clamp(1.55rem,6.6vw,2.05rem)/1.12 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f9f8f7}
+#root#root .operations-shell .manager-phone :is(p,div[role='alert'] p){color:#dddad2}
 #root#root .operations-shell .manager-phone .cos-view-as-switch{margin:0 0 4px}
 
 #root#root .operations-shell .manager-phone .manager-phone-tile{position:relative;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;min-height:176px;padding:18px 10px 14px;text-align:center;
-  border:1px solid color-mix(in srgb,var(--tone) 42%,transparent) !important;border-radius:20px;color:#f6f7fa !important;
-  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 26%,transparent),transparent 70%),linear-gradient(180deg,#171c27,#10141c) !important;
+  border:1px solid color-mix(in srgb,var(--tone) 42%,transparent) !important;border-radius:20px;color:#f9f8f7 !important;
+  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 26%,transparent),transparent 70%),linear-gradient(180deg,#131211,#0d0d0c) !important;
   box-shadow:0 12px 24px -14px color-mix(in srgb,var(--tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07) !important;transition:transform .12s,box-shadow .12s}
 #root#root .operations-shell .manager-phone .manager-phone-tile:is(:hover,:focus-visible){border-color:var(--tone) !important;
   box-shadow:0 0 0 3px color-mix(in srgb,var(--tone) 30%,transparent),0 14px 26px -12px color-mix(in srgb,var(--tone) 90%,transparent) !important}
 #root#root .operations-shell .manager-phone .manager-phone-tile:active{transform:translateY(1px) scale(.995);
-  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 34%,transparent),transparent 70%),linear-gradient(180deg,#1b2130,#121722) !important}
+  background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--tone) 34%,transparent),transparent 70%),linear-gradient(180deg,#171615,#100f0e) !important}
 #root#root .operations-shell .manager-phone .manager-phone-tile > span:not(.cos-ico):not(:last-child){display:block;min-width:0;max-width:100%}
-#root#root .operations-shell .manager-phone .manager-phone-tile b{font:850 1.22rem/1.16 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f6f7fa !important;overflow-wrap:anywhere}
-#root#root .operations-shell .manager-phone .manager-phone-tile small{margin-top:6px;font:650 .95rem/1.28 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--tone) 40%,#d3dae5) !important;overflow-wrap:anywhere}
+#root#root .operations-shell .manager-phone .manager-phone-tile b{font:850 1.22rem/1.16 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f9f8f7 !important;overflow-wrap:anywhere}
+#root#root .operations-shell .manager-phone .manager-phone-tile small{margin-top:6px;font:650 .95rem/1.28 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--tone) 40%,#e1ded7) !important;overflow-wrap:anywhere}
 #root#root .operations-shell .manager-phone .manager-phone-tile > span:last-child{display:none}
 
 /* The icon on its lit tile, as on the tech screens. */
@@ -30,39 +30,39 @@
 
 /* More manager tools: one wide tile under the four, like More tools on the tech homes but full width here. */
 #root#root .operations-shell .manager-phone .manager-phone-more{justify-self:stretch;display:flex;align-items:center;gap:14px;min-height:84px;padding:12px 16px;border-radius:20px;text-align:left;
-  border:1px solid color-mix(in srgb,var(--tone) 38%,transparent) !important;color:#f6f7fa !important;font:850 1.15rem/1.2 system-ui,Arial,sans-serif;
-  background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#171c27,#10141c) !important}
+  border:1px solid color-mix(in srgb,var(--tone) 38%,transparent) !important;color:#f9f8f7 !important;font:850 1.15rem/1.2 system-ui,Arial,sans-serif;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#131211,#0d0d0c) !important}
 #root#root .operations-shell .manager-phone .manager-phone-more .cos-ico{width:52px;height:52px;border-radius:15px}
 #root#root .operations-shell .manager-phone .manager-phone-more .cos-ico svg{width:30px;height:30px}
-#root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(74,134,255,.5) !important;color:#f3e3bd !important;font-weight:800}
+#root#root .operations-shell .manager-phone .manager-phone-back:not(.manager-phone-more){min-height:48px;border-radius:14px;border-color:rgba(212,175,55,.5) !important;color:#f3e3bd !important;font-weight:800}
 @media (max-width:340px){#root#root .operations-shell .manager-phone .manager-phone-tile{min-height:160px}#root#root .operations-shell .manager-phone .cos-ico{width:62px;height:62px}}
 
 /* What needs him comes first (James, 28 Dec 2026), one card per thing; the tools are under it. The edge is the status. */
 #root#root .operations-shell :is(.manager-today,.manager-workorders){display:grid;gap:12px}
-#root#root .operations-shell .manager-today-more{margin:10px 0 0;font:850 1.2rem/1.2 system-ui,Arial,sans-serif;color:#f6f7fa}
-#root#root .operations-shell .manager-need{--ed:#7fb0ff;display:grid;gap:8px;padding:14px;border-radius:16px;border:1px solid rgba(74,134,255,.35);border-left:6px solid var(--ed);background:#0a1b33}
+#root#root .operations-shell .manager-today-more{margin:10px 0 0;font:850 1.2rem/1.2 system-ui,Arial,sans-serif;color:#f9f8f7}
+#root#root .operations-shell .manager-need{--ed:#f2d680;display:grid;gap:8px;padding:14px;border-radius:16px;border:1px solid rgba(212,175,55,.35);border-left:6px solid var(--ed);background:#131211}
 #root#root .operations-shell .manager-need.is-bad{--ed:#fb4f63}#root#root .operations-shell .manager-need.is-warn{--ed:#fbbf24}
 #root#root .operations-shell .manager-need h3{margin:0;font:850 1.22rem/1.22 system-ui,Arial,sans-serif;letter-spacing:0;text-transform:none;color:#fff}
-#root#root .operations-shell .manager-need p{margin:0;font-size:1rem;line-height:1.4;color:#e6ebf3;overflow-wrap:anywhere}#root#root .operations-shell .manager-need .manager-need-do{font-size:.95rem;color:#b9c9e6}
+#root#root .operations-shell .manager-need p{margin:0;font-size:1rem;line-height:1.4;color:#efeeea;overflow-wrap:anywhere}#root#root .operations-shell .manager-need .manager-need-do{font-size:.95rem;color:#d6d2c9}
 #root#root .operations-shell .manager-need-units{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-#root#root .operations-shell .manager-need-units button{display:block;width:100%;min-height:52px;padding:10px 12px;border:1px solid rgba(251,79,99,.45) !important;border-radius:12px;background:#061022 !important;box-shadow:none !important;color:#fff !important;text-align:left}
-#root#root .operations-shell .manager-need-units b{display:block;font-size:1rem;color:#fff !important}#root#root .operations-shell .manager-need-units span{display:block;font-size:.85rem;line-height:1.35;font-weight:500;color:#b9c9e6 !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#root#root .operations-shell .manager-need .manager-need-go{width:100%;min-height:50px;border:0 !important;border-radius:12px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f) !important;color:#fff !important;font:800 1.05rem/1.2 system-ui,Arial,sans-serif;text-transform:none}
+#root#root .operations-shell .manager-need-units button{display:block;width:100%;min-height:52px;padding:10px 12px;border:1px solid rgba(251,79,99,.45) !important;border-radius:12px;background:#0c0c0b !important;box-shadow:none !important;color:#fff !important;text-align:left}
+#root#root .operations-shell .manager-need-units b{display:block;font-size:1rem;color:#fff !important}#root#root .operations-shell .manager-need-units span{display:block;font-size:.85rem;line-height:1.35;font-weight:500;color:#d6d2c9 !important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#root#root .operations-shell .manager-need .manager-need-go{width:100%;min-height:50px;border:0 !important;border-radius:12px;background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420) !important;color:#0a0a0a !important;font:800 1.05rem/1.2 system-ui,Arial,sans-serif;text-transform:none}
 /* The heading takes focus by itself so a reader starts there; it is not something to press, so it draws no box. */
 #root#root .operations-shell .manager-phone h2[tabindex="-1"]:focus{outline:none !important}
 
 /* The Operations board on the phone (28 Dec 2026): one column at a time. */
 #root#root .operations-shell .manager-phone .manager-ops{display:grid;gap:10px}
 #root#root .operations-shell .manager-phone .manager-ops-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
-#root#root .operations-shell .manager-phone .manager-ops-tabs button{flex:none;padding:9px 12px;border-radius:999px;border:1px solid rgba(74,134,255,.35);background:#0a1b33 !important;color:#fff !important;font:700 .92rem/1 system-ui,Arial,sans-serif;text-transform:none}
-#root#root .operations-shell .manager-phone .manager-ops-tabs button[aria-pressed="true"]{background:#2a5fc4 !important;border-color:#4d86e8 !important}
-#root#root .operations-shell .manager-phone .manager-ops-card{--oc:#4a86ff;display:grid;gap:5px;width:100%;padding:13px 14px;border-radius:14px;border:1px solid rgba(74,134,255,.35);border-left:6px solid var(--oc) !important;background:#0a1b33 !important;color:#fff !important;text-align:left;font:inherit;text-transform:none;min-height:0}
+#root#root .operations-shell .manager-phone .manager-ops-tabs button{flex:none;padding:9px 12px;border-radius:999px;border:1px solid rgba(212,175,55,.35);background:#131211 !important;color:#fff !important;font:700 .92rem/1 system-ui,Arial,sans-serif;text-transform:none}
+#root#root .operations-shell .manager-phone .manager-ops-tabs button[aria-pressed="true"]{background:#d4af37 !important;border-color:#f2d680 !important}
+#root#root .operations-shell .manager-phone .manager-ops-card{--oc:#d4af37;display:grid;gap:5px;width:100%;padding:13px 14px;border-radius:14px;border:1px solid rgba(212,175,55,.35);border-left:6px solid var(--oc) !important;background:#131211 !important;color:#fff !important;text-align:left;font:inherit;text-transform:none;min-height:0}
 #root#root .operations-shell .manager-phone .manager-ops-card.c-done{--oc:#2fd3a6}#root#root .operations-shell .manager-phone .manager-ops-card.you{--oc:#fbbf24}#root#root .operations-shell .manager-phone .manager-ops-card.late{--oc:#fb4f63}
-#root#root .operations-shell .manager-phone .manager-ops-card b{font-size:1.05rem;line-height:1.3;overflow-wrap:anywhere}#root#root .operations-shell .manager-phone .manager-ops-card .o-next{font-size:.95rem;line-height:1.4;color:#dbe6ff;overflow-wrap:anywhere}
-#root#root .operations-shell .manager-phone .manager-ops-card .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.85rem;color:#b9c9e6}#root#root .operations-shell .manager-phone .manager-ops-card .o-who{font-weight:750;color:#fff}
+#root#root .operations-shell .manager-phone .manager-ops-card b{font-size:1.05rem;line-height:1.3;overflow-wrap:anywhere}#root#root .operations-shell .manager-phone .manager-ops-card .o-next{font-size:.95rem;line-height:1.4;color:#f5f1e5;overflow-wrap:anywhere}
+#root#root .operations-shell .manager-phone .manager-ops-card .o-meta{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:.85rem;color:#d6d2c9}#root#root .operations-shell .manager-phone .manager-ops-card .o-who{font-weight:750;color:#fff}
 #root#root .operations-shell .manager-phone .manager-ops-card .o-tag{padding:1px 8px;border-radius:999px;font-weight:750;font-size:.78rem}#root#root .operations-shell .o-late{background:rgba(227,38,45,.22);color:#ffb3b8}#root#root .operations-shell .o-you{background:rgba(237,194,123,.2);color:#edc27b}
-#root#root .operations-shell .manager-phone .manager-ops-card,#root#root .operations-shell .manager-phone .manager-ops-tabs button{border-color:rgba(74,134,255,.35) !important;box-shadow:none !important}
+#root#root .operations-shell .manager-phone .manager-ops-card,#root#root .operations-shell .manager-phone .manager-ops-tabs button{border-color:rgba(212,175,55,.35) !important;box-shadow:none !important}
 #root#root .operations-shell .manager-phone .manager-ops-card{border-left:6px solid var(--oc) !important}
-#root#root .operations-shell .manager-phone .manager-ops-tabs button[aria-pressed="true"]{border-color:#4d86e8 !important}
+#root#root .operations-shell .manager-phone .manager-ops-tabs button[aria-pressed="true"]{border-color:#f2d680 !important}
 #root#root .operations-shell .manager-phone .o-cust{background:rgba(237,194,123,.16)!important;color:#f3d79f!important}
-#root#root .operations-shell .manager-phone .o-unv,#root#root .operations-shell .manager-phone .o-old{background:rgba(127,176,255,.16);color:#bcd3ff}
+#root#root .operations-shell .manager-phone .o-unv,#root#root .operations-shell .manager-phone .o-old{background:rgba(242,214,128,.16);color:#eee7d3}

@@ -1,0 +1,227 @@
+/* COS in red, black, gold and white (James Martin, 31 Dec 2026: "look at investigations ... make it similar and look with
+   the top logo and banner and clickable number options ... red black gold and white as my colors for cos now").
+   The top tray, the banner with the logo and the numbers you can tap, the step line, and Home (the manager view).
+   Gold = yours to act on, red = down, green = done or fixed, white = the words. Status colours keep their meaning. */
+html{--crg-gold:#d4af37;--crg-gold-l:#f2d680;--crg-gold-d:#a88420;--crg-red:#e3262d;--crg-down:#ff5a5f;--crg-ink:#ffffff;--crg-soft:#e6e1d4;--crg-mute:#b9b3a4;--crg-green:#3ecf8e;
+  --crg-hair:rgba(212,175,55,.30);--crg-card:linear-gradient(180deg,#171717,#0b0b0b);--crg-btn:linear-gradient(180deg,#f2d680 0%,#d4af37 55%,#a88420 100%)}
+
+/* ---- The tray takes the place of the side menu and the phone's bottom bar ---- */
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell{display:block!important;grid-template-columns:none!important;padding:0!important;background:#000!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.operations-sidebar:not(.operations-sidebar-open){display:none!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.operations-bottom-nav{display:none!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .company-utility-bar{display:none!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main{grid-column:auto!important;padding-top:18px!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .cos-more-back{display:none!important}
+
+html #root#root#root#root .operations-shell .cos-tray{position:sticky;top:0;z-index:1044;display:flex;align-items:center;gap:8px;padding:10px 24px;background:#000;border-bottom:1px solid var(--crg-hair);box-shadow:0 1px 0 rgba(227,38,45,.55),0 12px 24px -18px #000}
+html #root#root#root#root .operations-shell .cos-tray-tabs{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px}
+html #root#root#root#root .operations-shell .cos-tray-tabs::-webkit-scrollbar{display:none}
+html #root#root#root#root .operations-shell .cos-tray button{font:inherit;font-size:15px;line-height:1.2;letter-spacing:0!important;text-transform:none!important;cursor:pointer;margin:0;width:auto;box-shadow:none}
+html #root#root#root#root .operations-shell .cos-tray-tab{flex:none;display:flex!important;align-items:center;gap:8px;min-height:44px!important;padding:0 14px!important;border-radius:12px!important;white-space:nowrap;
+  border:1px solid rgba(255,255,255,.10)!important;background:#0d0d0d!important;color:#ece8dd!important;font-weight:500!important}
+html #root#root#root#root .operations-shell .cos-tray-tab:hover{border-color:var(--crg-hair)!important;color:#fff!important}
+html #root#root#root#root .operations-shell .cos-tray svg{flex:none;width:18px;height:18px;color:var(--crg-gold)}
+html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-here{border-color:var(--crg-gold)!important;background:linear-gradient(180deg,#2a2209,#120e03)!important;color:#fff!important;font-weight:700!important;
+  box-shadow:0 0 18px rgba(212,175,55,.35),inset 0 -2px 0 var(--crg-gold)!important}
+html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-here svg{color:var(--crg-gold-l)}
+html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-visiting{border-style:dashed!important}
+html #root#root#root#root .operations-shell .cos-tray-badge{min-width:22px;padding:1px 6px;border-radius:11px;background:var(--crg-red);color:#fff;font-size:12px;font-weight:700;text-align:center}
+html #root#root#root#root .operations-shell .cos-tray-link{flex:none!important;display:block!important;box-sizing:border-box;width:9px;height:9px;min-width:0;max-width:none!important;padding:0!important;margin:0!important;border:0!important;border-radius:50%;overflow:hidden;font-size:0!important;line-height:0;color:transparent;white-space:nowrap;background:var(--crg-green);box-shadow:0 0 8px var(--crg-green)}
+html #root#root#root#root .operations-shell .cos-tray-link-wait{background:var(--crg-gold);box-shadow:0 0 8px var(--crg-gold)}
+html #root#root#root#root .operations-shell .cos-tray-link-no{background:var(--crg-red);box-shadow:0 0 8px var(--crg-red)}
+html #root#root#root#root .operations-shell .cos-tray-all{flex:none;display:flex!important;align-items:center;gap:8px;min-height:44px!important;padding:0 14px!important;border-radius:12px!important;white-space:nowrap;
+  border:1px dashed var(--crg-gold)!important;background:transparent!important;color:var(--crg-gold-l)!important;font-weight:600!important}
+html #root#root#root#root .operations-shell .cos-tray-all svg{color:var(--crg-gold-l)}
+html #root#root#root#root .operations-shell .cos-tray-all[aria-expanded="true"]{border-style:solid!important;background:var(--crg-btn)!important;color:#0a0a0a!important;font-weight:700!important}
+html #root#root#root#root .operations-shell .cos-tray-all[aria-expanded="true"] svg{color:#0a0a0a}
+html #root#root#root#root .operations-shell .cos-tray-vision{flex:none;display:grid!important;place-items:center;width:44px!important;height:44px;min-height:44px!important;padding:0!important;border-radius:12px!important;
+  border:1px solid rgba(227,38,45,.7)!important;background:#140506!important;box-shadow:0 0 16px rgba(227,38,45,.35)!important}
+html #root#root#root#root .operations-shell .cos-tray-vision svg{color:#fff}
+html #root#root#root#root .operations-shell .cos-tray-vision[aria-busy="true"] svg{animation:crg-pulse 1.2s ease-in-out infinite}
+html #root#root#root#root .operations-shell .cos-tray button:focus-visible,html #root#root#root#root .operations-shell .cos-tray-panel button:focus-visible,html #root#root#root#root .operations-shell .cos-tray-panel input:focus-visible,html #root#root#root#root .operations-shell .crg button:focus-visible{outline:2px solid #fff!important;outline-offset:2px}
+
+html #root#root#root#root .operations-shell .cos-tray-backdrop{position:fixed;inset:0;z-index:1042;border:0!important;border-radius:0!important;padding:0!important;min-height:0!important;background:rgba(0,0,0,.62)!important;cursor:default;box-shadow:none!important}
+html #root#root#root#root .operations-shell .cos-tray-panel{position:fixed;z-index:1043;top:66px;left:24px;right:24px;max-height:calc(100dvh - 86px);overflow:auto;display:grid;gap:14px;padding:22px 24px;border-radius:0 0 20px 20px;
+  background:linear-gradient(180deg,#121212,#080808);border:1px solid var(--crg-hair);border-top:0;box-shadow:0 30px 60px rgba(0,0,0,.6);color:var(--crg-soft)}
+html #root#root#root#root .operations-shell .cos-tray-panel-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+html #root#root#root#root .operations-shell .cos-tray-panel h2{margin:0;font-size:22px;font-weight:800;color:#fff;letter-spacing:0;text-transform:none}
+html #root#root#root#root .operations-shell .cos-tray-panel-head p{margin:0;color:var(--crg-mute);flex:1 1 240px}
+html #root#root#root#root .operations-shell .cos-tray-search{display:flex;align-items:center;gap:8px;margin:0}
+html #root#root#root#root .operations-shell .cos-tray-search span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+html #root#root#root#root .operations-shell .cos-tray-search input{min-height:44px;width:min(280px,70vw);padding:0 14px;border-radius:12px;border:1px solid var(--crg-hair);background:#050505;color:#fff;font:inherit;font-size:16px}
+html #root#root#root#root .operations-shell .cos-tray-panel button{font:inherit;font-size:15px;letter-spacing:0!important;text-transform:none!important;cursor:pointer;margin:0;box-shadow:none!important}
+html #root#root#root#root .operations-shell .cos-tray-close,html #root#root#root#root .operations-shell .cos-tray-out{min-height:44px!important;padding:0 14px!important;border-radius:12px!important;border:1px solid var(--crg-hair)!important;background:transparent!important;color:#fff!important;font-weight:600!important;width:auto}
+html #root#root#root#root .operations-shell .cos-tray-note{margin:0;min-height:0;color:var(--crg-gold-l);font-weight:600}
+html #root#root#root#root .operations-shell .cos-tray-note:empty{display:none}
+html #root#root#root#root .operations-shell .cos-tray-groups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px;align-items:start}
+html #root#root#root#root .operations-shell .cos-tray-group{display:grid;gap:8px;align-content:start;min-width:0}
+html #root#root#root#root .operations-shell .cos-tray-group h3{margin:0;font-size:12px;letter-spacing:.18em;font-weight:700;color:var(--crg-gold);text-transform:uppercase}
+html #root#root#root#root .operations-shell .cos-tray-group ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+html #root#root#root#root .operations-shell .cos-tray-group li{display:flex;align-items:stretch;gap:6px;min-width:0}
+html #root#root#root#root .operations-shell .cos-tray-tool{flex:1 1 auto;min-width:0;display:flex!important;align-items:center;gap:10px;min-height:48px!important;padding:0 12px!important;border-radius:12px!important;
+  border:1px solid rgba(255,255,255,.08)!important;background:#0d0d0d!important;color:#fff!important;font-weight:600!important;text-align:left;justify-content:flex-start!important}
+html #root#root#root#root .operations-shell .cos-tray-tool span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html #root#root#root#root .operations-shell .cos-tray-tool svg{flex:none;width:18px;height:18px;color:var(--crg-gold)}
+html #root#root#root#root .operations-shell .cos-tray-tool:hover,html #root#root#root#root .operations-shell .cos-tray-tool.cos-tray-tool-here{border-color:var(--crg-gold)!important}
+html #root#root#root#root .operations-shell .cos-tray-pin{flex:none;min-width:74px;min-height:48px!important;padding:0 10px!important;border-radius:12px!important;border:1px dashed rgba(255,255,255,.3)!important;background:transparent!important;color:var(--crg-soft)!important;font-size:13px!important;font-weight:600!important;width:auto}
+html #root#root#root#root .operations-shell .cos-tray-pin[aria-pressed="true"]{border:1px solid var(--crg-gold)!important;background:#1d1806!important;color:var(--crg-gold-l)!important;font-weight:700!important}
+html #root#root#root#root .operations-shell .cos-tray-pin:disabled{opacity:.7;cursor:default}
+html #root#root#root#root .operations-shell .cos-tray-group-quiet{opacity:.9}
+html #root#root#root#root .operations-shell .cos-tray-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:12px;border-top:1px solid rgba(255,255,255,.08);color:var(--crg-mute)}
+
+/* ---- Every tool page: the same banner, with the logo ---- */
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header{position:relative;display:flex!important;align-items:center;gap:24px;min-height:112px;margin:0 0 20px!important;padding:20px 26px 20px clamp(190px,21vw,300px)!important;border-radius:20px!important;overflow:hidden;
+  border:1px solid var(--crg-hair)!important;background:var(--cos-wordmark,none) no-repeat 26px center/clamp(140px,17vw,240px) auto,radial-gradient(120% 170% at 0% 0%,#3a0a0c 0%,#140708 34%,#050505 72%)!important;
+  box-shadow:0 22px 46px -30px var(--crg-red),inset 0 1px 0 rgba(242,214,128,.22)!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header::before,html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header>div::before{display:none!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header>div{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:2px}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header>div>*{grid-column:1!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header::after{content:"";position:absolute;left:0;right:0;bottom:0;top:auto;width:auto;height:2px;background:linear-gradient(90deg,transparent,var(--crg-red) 18%,var(--crg-red) 50%,transparent 88%);border:0;border-radius:0}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header label{color:var(--crg-gold)!important;font-family:inherit!important;font-size:12px!important;letter-spacing:.2em!important;font-weight:700!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header h1{color:#fff!important;font-size:clamp(24px,2.4vw,34px)!important;font-weight:800!important;line-height:1.1!important;margin:4px 0!important;padding:0!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header p{color:var(--crg-soft)!important;margin:0!important;max-width:70ch}
+
+/* ---- Home: the Fleet board stays loaded behind it, off the screen, so its count is here at once ---- */
+html[data-cos-home][data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header{display:none!important}
+html[data-cos-home] #root#root#root#root .operations-shell .cos-fleet-dashboard{position:fixed!important;left:-300vw!important;top:0!important;width:100vw!important;height:100dvh!important;max-height:100dvh!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important;margin:0!important}
+html[data-cos-home] #root#root#root#root .operations-shell .cos-board-notice{display:none!important}
+
+html #root#root#root#root .operations-shell .crg{display:grid;gap:20px;color:#f4f1e8;font-size:15px;line-height:1.45;max-width:1392px;margin:0 auto;padding-bottom:40px}
+html #root#root#root#root .operations-shell .crg h1,html #root#root#root#root .operations-shell .crg h2,html #root#root#root#root .operations-shell .crg h3{letter-spacing:0;text-transform:none;font-family:inherit;margin:0!important;padding:0!important;border:0}
+html #root#root#root#root .operations-shell .crg ul,html #root#root#root#root .operations-shell .crg ol,html #root#root#root#root .operations-shell .crg li{margin:0!important;min-height:0}
+html #root#root#root#root .operations-shell .crg p{margin:0!important}
+html #root#root#root#root .operations-shell .crg-banner{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:clamp(14px,1.8vw,22px) clamp(16px,2.4vw,30px);padding:clamp(16px,2vw,24px) clamp(16px,2.4vw,30px);border-radius:20px;overflow:hidden;border:1px solid var(--crg-hair);
+  background:radial-gradient(120% 170% at 0% 0%,#3a0a0c 0%,#140708 34%,#050505 72%);box-shadow:0 22px 46px -30px var(--crg-red),inset 0 1px 0 rgba(242,214,128,.22)}
+html #root#root#root#root .operations-shell .crg-banner::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,var(--crg-red) 18%,var(--crg-red) 50%,transparent 88%)}
+html #root#root#root#root .operations-shell .crg-logo{flex:none;width:clamp(150px,17vw,250px);height:auto;filter:drop-shadow(0 6px 18px rgba(0,0,0,.7))}
+html #root#root#root#root .operations-shell .crg-banner-text{flex:1 1 auto;min-width:0;display:grid;gap:6px}
+html #root#root#root#root .operations-shell .crg-eyebrow{font-size:12px;letter-spacing:.2em;font-weight:700;color:var(--crg-gold);text-transform:uppercase}
+html #root#root#root#root .operations-shell .crg-banner h1{margin:0;padding:0;font-size:clamp(25px,2.5vw,36px);line-height:1.08;font-weight:800;color:#fff}
+html #root#root#root#root .operations-shell .crg-banner p{margin:0;font-size:16px;color:var(--crg-soft);max-width:56ch}
+html #root#root#root#root .operations-shell .crg-banner-side{display:grid;gap:8px;justify-items:end;align-self:start}
+html #root#root#root#root .operations-shell .crg-tiles{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px}
+html #root#root#root#root .operations-shell .crg button{font:inherit;letter-spacing:0!important;text-transform:none!important;cursor:pointer;margin:0;width:auto}
+html #root#root#root#root .operations-shell .crg-tile{display:grid!important;justify-items:center;gap:2px;min-width:98px;min-height:0!important;padding:12px 14px!important;border-radius:16px!important;border:1px solid var(--crg-hair)!important;background:#0a0a0a!important;box-shadow:none!important;color:#fff!important}
+html #root#root#root#root .operations-shell .crg-tile b{font-size:34px;line-height:1.05;font-weight:800;color:#fff}
+html #root#root#root#root .operations-shell .crg-tile span{font-size:11px;letter-spacing:.12em;font-weight:600;color:var(--crg-mute);text-transform:uppercase;white-space:nowrap}
+html #root#root#root#root .operations-shell .crg-tile.crg-tone-gold b{color:var(--crg-gold-l)!important}
+html #root#root#root#root .operations-shell .crg-tile.crg-tone-red b{color:var(--crg-down)!important}
+html #root#root#root#root .operations-shell .crg-tile.crg-tone-green b{color:var(--crg-green)!important}
+html #root#root#root#root .operations-shell .crg-tile:hover{border-color:var(--crg-gold)!important}
+html #root#root#root#root .operations-shell .crg-tile[aria-pressed="true"]{background:var(--crg-btn)!important;border-color:var(--crg-gold-l)!important;box-shadow:0 10px 26px -10px var(--crg-gold)!important}
+html #root#root#root#root .operations-shell .crg-tile.crg-tile[aria-pressed="true"] b{color:#0a0a0a!important}
+html #root#root#root#root .operations-shell .crg-tile[aria-pressed="true"] span{color:#1c1503;font-weight:700}
+html #root#root#root#root .operations-shell .crg-banner-foot{display:grid;gap:6px;justify-items:end}
+html #root#root#root#root .operations-shell .crg-banner-foot small{color:var(--crg-mute);font-size:12.5px}
+html #root#root#root#root .operations-shell .crg-btn{min-height:44px!important;padding:0 16px!important;border-radius:12px!important;border:1px solid var(--crg-hair)!important;background:transparent!important;color:#fff!important;font-weight:600!important;font-size:15px!important;box-shadow:none!important}
+html #root#root#root#root .operations-shell .crg-btn:hover{border-color:var(--crg-gold)!important}
+html #root#root#root#root .operations-shell .crg-btn.crg-gold{border:0!important;background:var(--crg-btn)!important;color:#0a0a0a!important;font-weight:700!important;padding:0 18px!important}
+html #root#root#root#root .operations-shell .crg-btn.crg-small{min-height:38px!important;font-size:13.5px!important;padding:0 12px!important}
+html #root#root#root#root .operations-shell .crg-btn:disabled{opacity:.6;cursor:default}
+html #root#root#root#root .operations-shell .crg-unread{margin:0;padding:12px 16px;border-radius:14px;border:1px solid var(--crg-gold);background:#1d1806;color:#fff}
+html #root#root#root#root .operations-shell .crg-cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;align-items:start}
+html #root#root#root#root .operations-shell .crg-main{display:grid;gap:22px;min-width:0}
+html #root#root#root#root .operations-shell .crg-group{display:grid;gap:12px;min-width:0}
+html #root#root#root#root .operations-shell .crg-group-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px}
+html #root#root#root#root .operations-shell .crg-group-head h2{margin:0;font-size:22px;font-weight:800;color:#fff}
+html #root#root#root#root .operations-shell .crg-count{padding:1px 10px;border-radius:999px;background:#1d1806;border:1px solid var(--crg-hair);color:var(--crg-gold-l);font-weight:700;font-size:14px}
+html #root#root#root#root .operations-shell .crg-group-head small{color:var(--crg-mute);font-size:14px}
+html #root#root#root#root .operations-shell .crg-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+html #root#root#root#root .operations-shell .crg-group[data-group="you"] .crg-cards,html #root#root#root#root .operations-shell .crg-cards:has(>.crg-card:only-child){grid-template-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .crg-card{display:grid;gap:10px;align-content:start;padding:18px 20px;border-radius:16px;background:var(--crg-card);border:1px solid rgba(255,255,255,.08);box-shadow:inset 4px 0 0 var(--crg-gold);min-width:0}
+html #root#root#root#root .operations-shell .crg-card.crg-down{box-shadow:inset 4px 0 0 var(--crg-red)}
+html #root#root#root#root .operations-shell .crg-card.crg-team{box-shadow:inset 4px 0 0 #8a8578}
+html #root#root#root#root .operations-shell .crg-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+html #root#root#root#root .operations-shell .crg-card h3{margin:0;font-size:19px;font-weight:800;color:#fff;line-height:1.2}
+html #root#root#root#root .operations-shell .crg-where{color:var(--crg-mute);font-size:14px}
+html #root#root#root#root .operations-shell .crg-pill{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border-radius:999px;border:1px solid var(--crg-gold-l);font-size:11.5px;letter-spacing:.1em;font-weight:700;color:var(--crg-gold-l);text-transform:uppercase;white-space:nowrap}
+html #root#root#root#root .operations-shell .crg-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+html #root#root#root#root .operations-shell .crg-down .crg-pill{border-color:var(--crg-down);color:var(--crg-down)}
+html #root#root#root#root .operations-shell .crg-team .crg-pill{border-color:#cfc9ba;color:#cfc9ba}
+html #root#root#root#root .operations-shell .crg-tag{margin-left:auto;font-size:12px;letter-spacing:.1em;font-weight:700;color:var(--crg-mute);text-transform:uppercase}
+html #root#root#root#root .operations-shell .crg-detail{margin:0;color:#d9d4c7;overflow-wrap:anywhere}
+html #root#root#root#root .operations-shell .crg-todo{margin:0;color:#fff;font-weight:600}
+html #root#root#root#root .operations-shell .crg-todo b{font-weight:800}
+html #root#root#root#root .operations-shell .crg-actions{display:flex;flex-wrap:wrap;gap:8px}
+html #root#root#root#root .operations-shell .crg-more{min-height:46px!important;border-radius:12px!important;border:1px dashed var(--crg-hair)!important;background:transparent!important;color:var(--crg-gold-l)!important;font-weight:600!important;box-shadow:none!important;width:100%!important}
+html #root#root#root#root .operations-shell .crg-quiet{margin:0;padding:14px 16px;border-radius:14px;border:1px dashed rgba(255,255,255,.14);color:var(--crg-mute)}
+
+html #root#root#root#root .operations-shell .crg-steps{list-style:none;margin:4px 0 2px;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .crg-step{position:relative;display:grid;justify-items:center;gap:6px;text-align:center;color:#8a8578;margin:0;padding:0}
+html #root#root#root#root .operations-shell .crg-step+.crg-step::before{content:"";position:absolute;top:14px;right:calc(50% + 20px);left:calc(-50% + 20px);height:2px;background:#333}
+html #root#root#root#root .operations-shell .crg-step.crg-done+.crg-step::before{background:var(--crg-green)}
+html #root#root#root#root .operations-shell .crg-step i{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:2px solid #3a3a3a;background:#0a0a0a;font-style:normal;font-weight:800;font-size:13px;line-height:1}
+html #root#root#root#root .operations-shell .crg-step span{font-size:10.5px;letter-spacing:.1em;line-height:1.25;font-weight:600;text-transform:uppercase;padding:0 4px}
+html #root#root#root#root .operations-shell .crg-step.crg-done{color:var(--crg-green)}
+html #root#root#root#root .operations-shell .crg-step.crg-done i{border-color:var(--crg-green);background:#0c2a1e}
+html #root#root#root#root .operations-shell .crg-step.crg-now{color:#fff}
+html #root#root#root#root .operations-shell .crg-step.crg-now i{border-color:var(--crg-gold-l);background:var(--crg-btn);color:#0a0a0a;box-shadow:0 0 0 4px rgba(212,175,55,.22),0 0 18px var(--crg-gold)}
+html #root#root#root#root .operations-shell .crg-step.crg-stop{color:#fff}
+html #root#root#root#root .operations-shell .crg-step.crg-stop i{border-color:var(--crg-red);background:#2a0809;color:#fff;box-shadow:0 0 0 4px rgba(227,38,45,.22),0 0 18px var(--crg-red)}
+
+html #root#root#root#root .operations-shell .crg-side{display:grid;gap:14px;align-content:start;position:sticky;top:78px;min-width:0}
+html #root#root#root#root .operations-shell .crg-top{padding-bottom:0;margin-bottom:14px}
+html #root#root#root#root .operations-shell .crg-top .crg-banner{padding-top:14px;padding-bottom:16px}
+html #root#root#root#root .operations-shell .crg-top .crg-logo{width:clamp(120px,13vw,190px)}
+html #root#root#root#root .operations-shell .crg-top .crg-banner h1{font-size:clamp(21px,2vw,28px)}
+html #root#root#root#root .operations-shell .crg-box{display:grid;gap:10px;align-content:start;padding:18px 20px;border-radius:16px;background:var(--crg-card);border:1px solid var(--crg-hair)}
+html #root#root#root#root .operations-shell .crg-box h2{margin:0;font-size:18px;font-weight:800;color:#fff}
+html #root#root#root#root .operations-shell .crg-box p{margin:0;color:var(--crg-soft)}
+html #root#root#root#root .operations-shell .crg-facts,html #root#root#root#root .operations-shell .crg-good,html #root#root#root#root .operations-shell .crg-fixed-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+html #root#root#root#root .operations-shell .crg-fact{display:flex;gap:12px;align-items:baseline}
+html #root#root#root#root .operations-shell .crg-fact b{flex:none;min-width:58px;font-weight:800;color:var(--crg-gold-l);white-space:nowrap}
+html #root#root#root#root .operations-shell .crg-fact-bad b{color:var(--crg-down)}
+html #root#root#root#root .operations-shell .crg-fact-ok b{color:var(--crg-green)}
+html #root#root#root#root .operations-shell .crg-fact span{color:#fff}
+html #root#root#root#root .operations-shell .crg-good li{display:grid;gap:2px}
+html #root#root#root#root .operations-shell .crg-good b{color:#fff}
+html #root#root#root#root .operations-shell .crg-good span{color:var(--crg-mute);font-size:14px}
+html #root#root#root#root .operations-shell .crg-handled{background:linear-gradient(180deg,#0c1f17,#07110d);border-color:rgba(62,207,142,.35)}
+html #root#root#root#root .operations-shell .crg-handled p{color:#cfe9dc}
+html #root#root#root#root .operations-shell .crg-fixed-list li{display:flex;gap:10px;align-items:baseline}
+html #root#root#root#root .operations-shell .crg-fixed-list i{font-style:normal;color:var(--crg-green);font-weight:800}
+html #root#root#root#root .operations-shell .crg-fixed-list b{flex:1 1 auto;color:#fff;font-weight:600}
+html #root#root#root#root .operations-shell .crg-fixed-list span{color:var(--crg-mute);font-size:14px}
+html #root#root#root#root .operations-shell .crg-link{justify-self:start;min-height:0!important;padding:4px 0!important;border:0!important;background:none!important;color:var(--crg-gold-l)!important;font-weight:600!important;box-shadow:none!important;text-decoration:underline}
+html #root#root#root#root .operations-shell .crg-key{gap:8px;border-color:rgba(255,255,255,.08)}
+html #root#root#root#root .operations-shell .crg-key span{display:flex;gap:8px;align-items:center;color:var(--crg-soft)}
+html #root#root#root#root .operations-shell .crg-dot{width:10px;height:10px;border-radius:50%;flex:none}
+html #root#root#root#root .operations-shell .crg-dot-gold{background:var(--crg-gold)}
+html #root#root#root#root .operations-shell .crg-dot-red{background:var(--crg-red)}
+html #root#root#root#root .operations-shell .crg-dot-green{background:var(--crg-green)}
+@keyframes crg-pulse{50%{opacity:.4}}
+
+@media(max-width:1180px){
+html #root#root#root#root .operations-shell .crg-cols{grid-template-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .crg-side{position:static;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+html #root#root#root#root .operations-shell .cos-tray-groups{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:899px){
+html #root#root#root#root .operations-shell .cos-tray{padding:8px 12px;gap:6px}
+html #root#root#root#root .operations-shell .cos-tray-tab{padding:0 12px!important}
+html #root#root#root#root .operations-shell .cos-tray-all span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+html #root#root#root#root .operations-shell .cos-tray-all{width:44px!important;padding:0!important;justify-content:center}
+html #root#root#root#root .operations-shell .cos-tray-panel{top:61px;left:0;right:0;bottom:0;max-height:none;border-radius:0;border-left:0;border-right:0;padding:16px 14px calc(20px + env(safe-area-inset-bottom))}
+html #root#root#root#root .operations-shell .cos-tray-groups{grid-template-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .cos-tray-search{flex:1 1 100%}
+html #root#root#root#root .operations-shell .cos-tray-search input{width:100%}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main{padding:12px 12px 28px!important}
+html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell .command-page-header{display:grid!important;gap:6px;min-height:0;padding:78px 16px 18px!important;background-position:16px 16px,0 0!important;background-size:170px auto,auto!important}
+html #root#root#root#root .operations-shell .crg-banner{grid-template-columns:minmax(0,1fr);gap:12px;padding:18px 16px 20px;border-radius:18px}
+html #root#root#root#root .operations-shell .crg-logo{width:min(200px,60vw)}
+html #root#root#root#root .operations-shell .crg-top .crg-banner{grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 12px 12px}
+html #root#root#root#root .operations-shell .crg-top .crg-logo{width:104px;grid-row:1/span 2}
+html #root#root#root#root .operations-shell .crg-top .crg-banner p{display:none}
+html #root#root#root#root .operations-shell .crg-top .crg-banner-side{display:none}
+html #root#root#root#root .operations-shell .crg-banner-side{justify-items:stretch;grid-row:4}
+html #root#root#root#root .operations-shell .crg-tiles{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html #root#root#root#root .operations-shell .crg-tile{min-width:0}
+html #root#root#root#root .operations-shell .crg-tiles:has(>.crg-tile:nth-child(odd):last-child)>.crg-tile:first-child{grid-column:1/-1}
+html #root#root#root#root .operations-shell .crg-banner-foot{grid-template-columns:minmax(0,1fr) auto;align-items:center;justify-items:start}
+html #root#root#root#root .operations-shell .crg-cards{grid-template-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .crg-side{grid-template-columns:minmax(0,1fr)}
+html #root#root#root#root .operations-shell .crg-card{padding:16px}
+html #root#root#root#root .operations-shell .crg-step i{width:28px;height:28px}
+html #root#root#root#root .operations-shell .crg-step+.crg-step::before{top:13px;right:calc(50% + 18px);left:calc(-50% + 18px)}
+}
+@media(prefers-reduced-motion:reduce){html #root#root#root#root .operations-shell .cos-tray-vision[aria-busy="true"] svg{animation:none}}

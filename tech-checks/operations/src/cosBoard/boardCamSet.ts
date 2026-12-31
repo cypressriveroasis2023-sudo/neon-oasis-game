@@ -24,11 +24,11 @@ export const CAMSET_CSS = `
 .camset .cs-page h5{margin:0 0 8px;font-size:15px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .camset .cs-tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(242,193,78,.16);color:#f2c14e}
 .camset .cs-tag.ro{background:rgba(255,255,255,.08);color:inherit;opacity:.8}
-.camset .cs-dirty{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(127,179,255,.18);color:#9cc4ff}
+.camset .cs-dirty{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:rgba(238,231,211,.18);color:#eee7d3}
 .camset .cs-f{display:grid;grid-template-columns:minmax(120px,1fr) minmax(0,1.4fr);gap:8px 12px;align-items:center;margin:0 0 6px;font-size:14px}
 .camset .cs-f>span{opacity:.85}
-.camset .cs-f input[type=number],.camset .cs-f input[type=text],.camset .cs-f select,.camset input[type=time]{font:inherit;font-size:15px;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#061022;color:inherit;color-scheme:dark;min-width:0;width:100%;box-sizing:border-box}
-.camset .cs-rng{display:flex;gap:8px;align-items:center}.camset .cs-rng input[type=range]{flex:1;min-width:0;accent-color:var(--cos-lux,#7fb0ff)}
+.camset .cs-f input[type=number],.camset .cs-f input[type=text],.camset .cs-f select,.camset input[type=time]{font:inherit;font-size:15px;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0c0c0b;color:inherit;color-scheme:dark;min-width:0;width:100%;box-sizing:border-box}
+.camset .cs-rng{display:flex;gap:8px;align-items:center}.camset .cs-rng input[type=range]{flex:1;min-width:0;accent-color:var(--cos-lux,#f2d680)}
 .camset .cs-rng output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
 .camset .cs-sw{position:relative;width:52px;height:30px;border-radius:999px;border:0;background:rgba(255,255,255,.18);cursor:pointer;flex:none;justify-self:start}
 .camset .cs-sw::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .15s}
@@ -48,23 +48,23 @@ export const CAMSET_CSS = `
 .camset .cs-frame{margin:10px 0}
 .camset .cs-frame-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
 .camset .cs-age{display:block;font-size:15px;font-variant-numeric:tabular-nums}
-.camset .cs-frame time,.camset .cs-frame-status{font-size:12px;color:#b9c7d9}
+.camset .cs-frame time,.camset .cs-frame-status{font-size:12px;color:#d1ccc1}
 .camset .cs-frame-status{margin:4px 0 6px;overflow-wrap:anywhere}
 .camset .cs-wait .cs-frame-status{color:#f2c14e}
 .camset .cs-refresh{min-height:40px;font-size:13px;font-weight:700}
 .camset .cs-refresh:disabled,.camset [data-needs-frame]:disabled{opacity:.55;cursor:default}
-.camset .cs-pic{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#05070a;margin:4px 0 8px;touch-action:manipulation}
+.camset .cs-pic{position:relative;width:100%;aspect-ratio:16/9;border-radius:10px;overflow:hidden;background:#050404;margin:4px 0 8px;touch-action:manipulation}
 .camset .cs-pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 .camset .cs-pic svg{position:absolute;inset:0;width:100%;height:100%}
 .camset .cs-pic .cs-none{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:13px;opacity:.7;text-align:center;padding:10px}
 .camset .cs-pic.drawing{outline:2px solid #f2c14e;cursor:crosshair}
-.camset textarea{width:100%;box-sizing:border-box;min-height:140px;font:12px/1.4 ui-monospace,Menlo,monospace;background:#061022;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px}
+.camset textarea{width:100%;box-sizing:border-box;min-height:140px;font:12px/1.4 ui-monospace,Menlo,monospace;background:#0c0c0b;color:inherit;border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:8px}
 .camset details.cs-adv>summary{cursor:pointer;font-size:13px;opacity:.8;margin:8px 0 4px}
 .camset .cs-recent{list-style:none;margin:6px 0 0;padding:0;font-size:13px}
 .camset .cs-recent li{padding:5px 0;border-bottom:1px solid var(--cos-hair,rgba(255,255,255,.06))}
 .camset .cs-clips{margin:0;padding-left:18px;font-size:13px}
-.camset .cs-checked{font-size:13px;color:#b9c7d9;margin:4px 0 12px}
-.camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(74,134,255,.32);border-radius:12px;min-width:0}
+.camset .cs-checked{font-size:13px;color:#d1ccc1;margin:4px 0 12px}
+.camset .cs-plan{margin:12px 0;padding:12px;border:1px solid rgba(212,175,55,.32);border-radius:12px;min-width:0}
 .camset .cs-plan h6{font-size:16px;margin:0 0 8px;color:#ffffff}
 .camset fieldset{border:0;padding:0;margin:0;min-width:0}
 .camset .cs-plan .cs-x{min-height:40px}.camset .cs-review{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font-size:12px}
@@ -457,7 +457,7 @@ export function makeCamSet(dep){
       }
       const sections=[];
       for(const [g,list] of groups){
-        const [icon,tone,description]=settingGroups[g]||['details','#8abaff',''];
+        const [icon,tone,description]=settingGroups[g]||['details','#eee7d3',''];
         const det=h('details',{class:'cs-grp'});
         const n=list.filter(p=>R.pages[p.key] && !missing.has(p.key) && !R.failed).length;
         const primary=R.pages[{Motion:'motion','Intrusion (Watchful)':'intrusion'}[g]];

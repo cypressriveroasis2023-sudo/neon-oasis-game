@@ -12,7 +12,7 @@ export const UPDOWN_CSS = `
 .ud .ud-top{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
 .ud .ud-name{font-weight:800;color:#ffffff}
 .ud .ud-now{font-size:13px;font-weight:800;padding:2px 9px;border-radius:999px}
-.ud .ud-now.up{background:rgba(46,204,113,.18);color:#5fdc93}.ud .ud-now.down{background:rgba(231,76,60,.2);color:#ff8a7d}.ud .ud-now.unk{background:rgba(255,255,255,.08);color:#c9d3e0}
+.ud .ud-now.up{background:rgba(46,204,113,.18);color:#5fdc93}.ud .ud-now.down{background:rgba(231,76,60,.2);color:#ff8a7d}.ud .ud-now.unk{background:rgba(255,255,255,.08);color:#dad7cf}
 .ud .ud-total{font-size:13px;opacity:.85}
 .ud .ud-strip{position:relative;height:12px;border-radius:6px;background:rgba(46,204,113,.35);margin:8px 0 4px;overflow:hidden}
 .ud .ud-strip i{position:absolute;top:0;bottom:0;background:#e74c3c}
@@ -21,7 +21,7 @@ export const UPDOWN_CSS = `
 .ud .ud-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px}
 .ud .ud-list li{font-size:13.5px;font-variant-numeric:tabular-nums;line-height:1.4}
 .ud .ud-list li b{color:#ff8a7d}
-.ud .ud-more{background:transparent;border:0;color:#7fb0ff;font:inherit;font-size:13px;font-weight:700;padding:6px 0;cursor:pointer;min-height:32px}
+.ud .ud-more{background:transparent;border:0;color:#f2d680;font:inherit;font-size:13px;font-weight:700;padding:6px 0;cursor:pointer;min-height:32px}
 `;
 
 const TZ = 'America/Chicago';

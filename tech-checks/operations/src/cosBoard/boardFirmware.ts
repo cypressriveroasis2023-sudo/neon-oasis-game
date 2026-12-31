@@ -12,14 +12,14 @@ export const FW_CSS = `
 .fw .fw-head.warn .fw-dot{background:#f2c14e;box-shadow:0 0 0 4px rgba(242,193,78,.15)}
 .fw .fw-head.warn{border-color:rgba(242,193,78,.4);background:rgba(242,193,78,.075)}
 .fw .fw-head.err .fw-dot{background:#e74c3c;box-shadow:0 0 0 4px rgba(231,76,60,.15)}
-.fw .fw-head.run .fw-dot{background:var(--cos-lux,#7fb0ff);animation:fwb 1.2s ease-in-out infinite alternate}
+.fw .fw-head.run .fw-dot{background:var(--cos-lux,#f2d680);animation:fwb 1.2s ease-in-out infinite alternate}
 @keyframes fwb{from{opacity:.35}to{opacity:1}}
 .fw .fw-head-t{font-size:16px;font-weight:700;line-height:1.35}
 .fw .fw-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .fw .fw-chip{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.07)}
-.fw .fw-chip.ok{color:#5fdc93}.fw .fw-chip.warn{color:#f2c14e}.fw .fw-chip.bad{color:#ff8a7d}.fw .fw-chip.run{color:var(--cos-lux,#7fb0ff)}
+.fw .fw-chip.ok{color:#5fdc93}.fw .fw-chip.warn{color:#f2c14e}.fw .fw-chip.bad{color:#ff8a7d}.fw .fw-chip.run{color:var(--cos-lux,#f2d680)}
 .fw .fw-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.fw .fw-go{padding:13px 22px;border-radius:12px;border:0;background:var(--cos-gold-button,#7fb0ff);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-size:16px;font-weight:800;cursor:pointer;min-height:48px}
+.fw .fw-go{padding:13px 22px;border-radius:12px;border:0;background:var(--cos-gold-button,#f2d680);color:var(--cos-gold-button-ink,#ffffff);font:inherit;font-size:16px;font-weight:800;cursor:pointer;min-height:48px}
 .fw .fw-alt{padding:11px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer;min-height:46px}
 .fw .fw-link{padding:8px 4px;border:0;background:none;color:inherit;opacity:.75;font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;min-height:40px}
 .fw button:disabled{opacity:.5;cursor:default}
@@ -27,14 +27,14 @@ export const FW_CSS = `
 .fw .fw-sure p{margin:0 0 10px;font-size:14px;line-height:1.45}
 .fw .fw-sure .fw-actions{gap:8px}
 .fw .fw-msg{padding:9px 12px;border-radius:10px;background:rgba(255,255,255,.05);font-size:14px;line-height:1.4;border-left:3px solid rgba(255,255,255,.2)}
-.fw .fw-msg.err{border-left-color:#e74c3c}.fw .fw-msg.ok{border-left-color:#2ecc71}.fw .fw-msg.warn{border-left-color:#f2c14e}.fw .fw-msg.run{border-left-color:var(--cos-lux,#7fb0ff)}
+.fw .fw-msg.err{border-left-color:#e74c3c}.fw .fw-msg.ok{border-left-color:#2ecc71}.fw .fw-msg.warn{border-left-color:#f2c14e}.fw .fw-msg.run{border-left-color:var(--cos-lux,#f2d680)}
 .fw .fw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px}
 .fw .fw-cam{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid var(--cos-hair,rgba(255,255,255,.08))}
-.fw .fw-cam.update{border-color:rgba(242,193,78,.45)}.fw .fw-cam.run{border-color:rgba(74,134,255,.6)}.fw .fw-cam.bad{border-color:rgba(231,76,60,.4)}.fw .fw-cam.ok{border-color:rgba(46,204,113,.3)}
+.fw .fw-cam.update{border-color:rgba(242,193,78,.45)}.fw .fw-cam.run{border-color:rgba(212,175,55,.6)}.fw .fw-cam.bad{border-color:rgba(231,76,60,.4)}.fw .fw-cam.ok{border-color:rgba(46,204,113,.3)}
 .fw .fw-cam-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .fw .fw-cam-h b{font-size:16px}
 .fw .fw-tag{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.08);white-space:nowrap}
-.fw .fw-tag.ok{background:rgba(46,204,113,.16);color:#5fdc93}.fw .fw-tag.bad{background:rgba(231,76,60,.16);color:#ff8a7d}.fw .fw-tag.warn{background:rgba(242,193,78,.16);color:#f2c14e}.fw .fw-tag.run{background:rgba(74,134,255,.16);color:var(--cos-lux,#7fb0ff)}
+.fw .fw-tag.ok{background:rgba(46,204,113,.16);color:#5fdc93}.fw .fw-tag.bad{background:rgba(231,76,60,.16);color:#ff8a7d}.fw .fw-tag.warn{background:rgba(242,193,78,.16);color:#f2c14e}.fw .fw-tag.run{background:rgba(212,175,55,.16);color:var(--cos-lux,#f2d680)}
 .fw .fw-vs{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:14px;margin:0}
 .fw .fw-vs dt{opacity:.65}.fw .fw-vs dd{margin:0;font-weight:600}
 .fw .fw-vs dd.new{color:#f2c14e}
@@ -42,12 +42,12 @@ export const FW_CSS = `
 .fw .fw-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:2px 0 0;padding:0;list-style:none}
 .fw .fw-steps li{font-size:11px;text-align:center;opacity:.5;padding-top:8px;border-top:3px solid rgba(255,255,255,.12)}
 .fw .fw-steps li.done{opacity:.85;border-top-color:#2ecc71}
-.fw .fw-steps li.now{opacity:1;font-weight:700;border-top-color:var(--cos-lux,#7fb0ff)}
+.fw .fw-steps li.now{opacity:1;font-weight:700;border-top-color:var(--cos-lux,#f2d680)}
 .fw .fw-bar{height:8px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden}
-.fw .fw-bar>i{display:block;height:100%;background:var(--cos-lux,#7fb0ff);transition:width .6s}
+.fw .fw-bar>i{display:block;height:100%;background:var(--cos-lux,#f2d680);transition:width .6s}
 .fw .fw-note{font-size:13px;opacity:.85;margin:0;line-height:1.4}
 .fw .fw-cam .fw-alt,.fw .fw-cam .fw-go{width:100%}
-.fw .fw-cam .fw-review{margin-top:auto;border-color:#7fb0ff;color:#f2dca8}
+.fw .fw-cam .fw-review{margin-top:auto;border-color:#f2d680;color:#f2dca8}
 .fw .fw-last{font-size:12px;opacity:.6;margin:0}
 .fw .fw-how{font-size:13px;opacity:.8}
 .fw .fw-how summary{cursor:pointer;min-height:36px;display:flex;align-items:center}
@@ -64,24 +64,24 @@ export const FW_CSS = `
 .fw .fw-cam-h{flex-wrap:wrap}
 .fw .fw-vs{grid-template-columns:auto minmax(0,1fr)}
 .fw .fw-steps li{border:0;padding-top:0}
-.fw .fw-steps li.now{color:var(--cos-lux,#7fb0ff)}
+.fw .fw-steps li.now{color:var(--cos-lux,#f2d680)}
 .fw .fw-cam.ok .fw-bar>i{background:#5fdc93}
 .fw .fw-last{opacity:.8}
 .fw .fw-requester{margin:0;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .fw .fw-requester span{opacity:.75}
-.fw .fw-requester strong{color:var(--cos-lux,#7fb0ff)}
+.fw .fw-requester strong{color:var(--cos-lux,#f2d680)}
 .fw .fw-queue-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px;overflow-wrap:anywhere}
-.fw .fw-queue-summary span,.fw .fw-queue-position{font-size:13px;color:var(--cos-lux,#7fb0ff);font-weight:700}
+.fw .fw-queue-summary span,.fw .fw-queue-position{font-size:13px;color:var(--cos-lux,#f2d680);font-weight:700}
 .fw .fw-queue-position{margin:0}
 .fw .fw-times{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 10px;margin:0;font-size:12px;line-height:1.4}
 .fw .fw-times dt{opacity:.7}.fw .fw-times dd{margin:0}
-#fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#7fb0ff);border:1px solid var(--cos-lux-soft,rgba(74,134,255,.45));background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
+#fwActivity{display:flex;align-items:center;justify-content:center;gap:6px;color:var(--cos-lux,#f2d680);border:1px solid var(--cos-lux-soft,rgba(212,175,55,.45));background:var(--s2);padding:8px 12px;font:inherit;font-weight:750;font-size:14px;line-height:1.3;border-radius:11px;min-height:40px;cursor:pointer;flex:none;white-space:nowrap}
 #fwActivity span{font-size:12px;color:var(--tx2)}
 #fwActivity.run span{color:#f2c14e}
 #fwActivity.warn span{color:#ff998d}
-#fwJobs{border:1px solid var(--cos-hair,#383f4b);border-radius:20px;background:var(--bg,#0a0e15);color:var(--tx,#fff);padding:0 18px 18px;width:min(710px,94vw);max-height:88dvh;overscroll-behavior:contain;box-shadow:0 18px 80px rgba(0,0,0,.55)}
-#fwJobs::backdrop{background:rgba(2,5,10,.82)}
-#fwJobs .fw-title{position:sticky;top:0;z-index:1;display:flex;gap:8px;align-items:center;background:var(--bg,#0a0e15);padding:12px 0}
+#fwJobs{border:1px solid var(--cos-hair,#383f4b);border-radius:20px;background:var(--bg,#090909);color:var(--tx,#fff);padding:0 18px 18px;width:min(710px,94vw);max-height:88dvh;overscroll-behavior:contain;box-shadow:0 18px 80px rgba(0,0,0,.55)}
+#fwJobs::backdrop{background:rgba(4,4,3,.82)}
+#fwJobs .fw-title{position:sticky;top:0;z-index:1;display:flex;gap:8px;align-items:center;background:var(--bg,#090909);padding:12px 0}
 #fwJobs .fw-title strong{flex:1;font-size:18px}
 #fwJobs .fw-title button{padding:7px 11px;font-size:14px}
 #fwJobs .fw-cam .fw-alt{margin-top:auto}
@@ -89,7 +89,7 @@ export const FW_CSS = `
 #fwJobs .fw-results>strong{margin-top:10px;font-size:16px}
 #fwJobs .fw-views{display:flex;gap:4px;background:var(--s2,rgba(255,255,255,.04));border-radius:12px;padding:4px;margin-bottom:12px}
 #fwJobs .fw-views button{flex:1;min-height:42px;padding:6px;border-color:transparent;font-size:14px}
-#fwJobs .fw-views button[aria-pressed=true]{color:var(--cos-lux,#7fb0ff);background:rgba(74,134,255,.1);border-color:var(--cos-lux-soft,rgba(74,134,255,.45))}
+#fwJobs .fw-views button[aria-pressed=true]{color:var(--cos-lux,#f2d680);background:rgba(212,175,55,.1);border-color:var(--cos-lux-soft,rgba(212,175,55,.45))}
 #fwJobs .fw-details summary{cursor:pointer;min-height:36px;display:flex;align-items:center;gap:6px;font-size:13px;font-weight:650}
 #fwJobs .fw-details summary::before{content:'+'}
 #fwJobs .fw-details[open] summary::before{content:'−'}

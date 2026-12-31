@@ -10,11 +10,13 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} opens Fleet first
  await expect(app.locator('.cos-fleet-clock time')).toHaveText(/\d{1,2}:\d{2}\s*[AP]M/);
  const mobile=page.viewportSize().width<=700;
  if(mobile&&it)await app.getByRole('button',{name:'More',exact:true}).click();
- const nav=app.getByRole('navigation',{name:mobile&&!it?'Mobile Operations navigation':'COS Operations',exact:true});
+ // 31 Dec 2026: the Owner's tabs are the tray across the top at every width; IT keeps the side menu.
+ const nav=app.getByRole('navigation',{name:it?'COS Operations':'COS tray',exact:true});
  if(it)await expect(nav.getByRole('button').first()).toHaveText('Fleet Dashboard');
  else{
   // The approved Owner Vision shortcut precedes Fleet; Fleet remains the default workspace.
-  await expect(nav.getByRole('button').first()).toHaveText('Vision');
+  // Home (the manager view) is the first tab; with no route asked for, the app itself still opens Fleet.
+  await expect(nav.getByRole('button').first()).toHaveText(/^Home/);
   await expect(nav.getByRole('button').nth(1)).toHaveText('Fleet');
  }
  await expect(nav.getByRole('button',{name:it?'Fleet Dashboard':'Fleet',exact:true})).toHaveAttribute('aria-current','page');
@@ -37,7 +39,7 @@ test('an explicit Owner overview bookmark stays available and Fleet remains one 
  const {app,state}=await mountFleet(page,false,{hash:'#today'});
  await expect(app.getByRole('region',{name:'Fleet Dashboard shortcut',exact:true})).toBeVisible();
  const mobile=page.viewportSize().width<=700;
- const nav=app.getByRole('navigation',{name:mobile?'Mobile Operations navigation':'COS Operations',exact:true});
+ const nav=app.getByRole('navigation',{name:'COS tray',exact:true});void mobile;
  await nav.getByRole('button',{name:'Fleet',exact:true}).click();
  await expect(app.locator('.cos-fleet-dashboard')).toHaveCount(1);
  await openWorkspace(app,'Today');

@@ -18,8 +18,11 @@ export type NeedGo = {workspace: string; unitLabel?: string; boardView?: string;
 export type NeedItem = {id: string; kind: NeedKind; tone: NeedTone; title: string; detail: string; todo: string; go: NeedGo};
 
 /** What the Fleet board last drew. Memory only: it is gone on a reload, and then the list says so. */
-export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string; /** 110 V or solar, from the stands at its site (opsBoard.powerOf). */ power?: 'solar' | '110' | 'unsure'}[]};
+export type BoardCount = {at: number; official: boolean; down: number; issues: number; unknown: number; up: number; downUnits: {name: string; site: string; /** When it last answered (ms), 0 if never seen. */ seen?: number; /** The board's own likely cause. */ why?: string; /** 110 V or solar, from the stands at its site (opsBoard.powerOf). */ power?: 'solar' | '110' | 'unsure'; /** What COS has logged for this outage (the board's own Done so far lines): k = ticket, email, restart... */ done?: {k: string; text: string}[]}[]};
 let board: BoardCount | null = null;
+// Home (the manager view) redraws when the board hands over a new count.
+const heard = new Set<() => void>();
+export const onBoardCount = (f: () => void): (() => void) => { heard.add(f); return () => { heard.delete(f); }; };
 const text = (v: unknown, max = 90) => typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
 const seenAt = (v: unknown, now: number) => typeof v === 'number' && Number.isFinite(v) && v > 1e12 && v <= now + 60000 ? Math.round(v) : 0;
 const whole = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v < 100000 ? v : 0;
@@ -27,11 +30,13 @@ export function noteBoardCount(value: unknown, now = Date.now()): void {
   if (!value || typeof value !== 'object') return;
   const v = value as Record<string, unknown>;
   const units = Array.isArray(v.downUnits) ? v.downUnits.slice(0, 400).filter(u => u && typeof u === 'object')
-    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160), ...(['solar', '110', 'unsure'].includes((u as any).power) ? {power: (u as any).power as 'solar' | '110' | 'unsure'} : {})})).filter(u => u.name) : [];
+    .map(u => ({name: text((u as any).name, 60), site: text((u as any).site, 90), seen: seenAt((u as any).seen, now), why: text((u as any).why, 160), ...(['solar', '110', 'unsure'].includes((u as any).power) ? {power: (u as any).power as 'solar' | '110' | 'unsure'} : {}),
+      ...(Array.isArray((u as any).done) ? {done: ((u as any).done as unknown[]).slice(0, 6).filter(d => d && typeof d === 'object').map(d => ({k: text((d as any).k, 20), text: text((d as any).text, 200)})).filter(d => d.k && d.text)} : {})})).filter(u => u.name) : [];
   board = {at: now, official: v.official === true, down: whole(v.down), issues: whole(v.issues), unknown: whole(v.unknown), up: whole(v.up), downUnits: units};
+  heard.forEach(f => { try { f(); } catch { /* a listener never stops the board */ } });
 }
 export const boardCount = (): BoardCount | null => board;
-export const forgetBoardCount = (): void => { board = null; };
+export const forgetBoardCount = (): void => { board = null; heard.forEach(f => { try { f(); } catch { /* same */ } }); };
 
 export type NeedSources = {
   board: BoardCount | null;

@@ -5,28 +5,28 @@
 .cos-source-alert button{min-height:44px}
 .cos-source-strip{margin:8px 0}
 .cos-source-strip ul{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
-.cos-source-strip li{display:flex;gap:6px;align-items:baseline;padding:4px 8px;border:1px solid #94a3b8;border-radius:999px;font-size:12px}
+.cos-source-strip li{display:flex;gap:6px;align-items:baseline;padding:4px 8px;border:1px solid #b2ab9a;border-radius:999px;font-size:12px}
 .cos-source-strip-reconnect_required,.cos-source-strip-failed{color:#9f1239}
 .cos-source-strip-stale,.cos-source-strip-unknown{color:#92400e}
 .cos-source-strip-current{color:#166534}
-.cos-source-strip-absent{color:#475569}
-.cos-power-alarms{margin:8px 0;padding:8px;border:1px solid #cbd5e1;border-radius:8px}
+.cos-source-strip-absent{color:#544c36}
+.cos-power-alarms{margin:8px 0;padding:8px;border:1px solid #dcd8d0;border-radius:8px}
 .cos-power-alarm{color:#9f1239;font-weight:700}
 .cos-tech-todos{display:grid;gap:12px;margin:12px 0}
 .cos-tech-todos h2{margin:0;font-size:1.05rem}
 .cos-todo-group{display:grid;gap:8px}
-.cos-todo-group h3{margin:0;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#475569}
+.cos-todo-group h3{margin:0;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:#544c36}
 .cos-todo-cards{list-style:none;margin:0;padding:0;display:grid;gap:8px}
-.cos-todo-card{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0f172a}
-.cos-todo-severity{display:block;width:8px;height:100%;min-height:36px;border-radius:999px;background:#64748b}
+.cos-todo-card{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px;border:1px solid #dcd8d0;border-radius:12px;background:#fff;color:#111110}
+.cos-todo-severity{display:block;width:8px;height:100%;min-height:36px;border-radius:999px;background:#726749}
 .cos-todo-offline .cos-todo-severity{background:#b42318}
 .cos-todo-alarm .cos-todo-severity{background:#9f1239}
 .cos-todo-cleanup .cos-todo-severity{background:#92400e}
 .cos-todo-copy{display:grid;gap:2px;min-width:0}
 .cos-todo-copy strong{font-size:.95rem}
-.cos-todo-copy span{font-size:.8rem;line-height:1.35;color:#334155}
-.cos-todo-card button{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #0f172a;background:#0f172a;color:#fff;font:inherit;font-size:.82rem;cursor:pointer;text-decoration:none}
-.cos-in-shop{color:#64748b;background:#fff;border-radius:4px;padding:0 4px;font-weight:700}
+.cos-todo-copy span{font-size:.8rem;line-height:1.35;color:#413a29}
+.cos-todo-card button{min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #111110;background:#111110;color:#fff;font:inherit;font-size:.82rem;cursor:pointer;text-decoration:none}
+.cos-in-shop{color:#726749;background:#fff;border-radius:4px;padding:0 4px;font-weight:700}
 @media(max-width:700px){
  .cos-todo-card{grid-template-columns:8px minmax(0,1fr)}
  .cos-todo-card button{grid-column:2;justify-self:start}
@@ -35,12 +35,12 @@
 /* The COS Board is the Fleet screen. Its own styles live inside its shadow root. */
 .cos-board-landing{display:block;margin:0 0 14px}
 /* A device that has shown the board before opens straight to it. On a phone its place is held, in the board's own colour, while its code and the camera reading arrive. */
-.cos-board-waiting{background:#060a11}
+.cos-board-waiting{background:#070706}
 #root#root .cos-board-landing>.cos-board-notice{margin:0 0 10px;padding:12px 14px;border:1px solid var(--cos-border);border-left:4px solid #f59e0b;border-radius:7px;background:var(--cos-selected);color:var(--cos-text);font-size:14px;line-height:1.45;font-weight:600}
 #root#root .cos-board-landing>.cos-board-notice>button{margin-left:8px}
 @media(max-width:700px){
  .cos-board-landing{width:100vw;margin:-1px 0 14px calc(50% - 50vw)}
- .cos-board-waiting,.cos-board-host{min-height:70vh;background:#060a11}
+ .cos-board-waiting,.cos-board-host{min-height:70vh;background:#070706}
  #root#root .cos-board-landing>.cos-board-notice{margin:0;padding:12px 16px;border-width:0 0 1px 4px;border-radius:0}
  /* The board runs edge to edge on a phone, so the frame Fleet draws round its screen has nothing left to hold. */
  #root#root .cos-fleet-dashboard:has(>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-drawer[hidden])){border-color:transparent;background:transparent;box-shadow:none;padding-bottom:0}
@@ -52,7 +52,7 @@
  #root#root .operations-shell>main:has(>.cos-fleet-dashboard>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-dashboard>.cos-fleet-drawer[hidden]))>.company-utility-bar{display:none}
  #root#root .cos-fleet-dashboard:has(>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-drawer[hidden])){border:0;border-radius:0;background:transparent;box-shadow:none;padding:0;margin:0}
  .cos-board-landing[data-board='on']{margin:0}
- .cos-board-landing[data-board='on']>:is(.cos-board-host,.cos-board-waiting){min-height:100vh;background:#060a11}
+ .cos-board-landing[data-board='on']>:is(.cos-board-host,.cos-board-waiting){min-height:100vh;background:#070706}
 }
 /* While the board is on screen nothing of the older Fleet screen is: not its view, not its row of tabs, and no way back to them from here.
    The older screen only stands in when the board cannot be shown at all. */
@@ -65,7 +65,7 @@
 #root#root .cos-fleet-dashboard:has(>.cos-board-landing>.cos-board-notice)>.cos-fleet-content>p.cos-fleet-message[role='status']{display:none}
 .cos-phone-board-info>summary{display:none}
 .cos-phone-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.cos-phone-counts div{padding:12px 8px;border:1px solid #334155;border-radius:10px;text-align:center}
+.cos-phone-counts div{padding:12px 8px;border:1px solid #413a29;border-radius:10px;text-align:center}
 .cos-phone-counts b{display:block;font-size:28px;line-height:1.1}
 .cos-phone-counts span{font-size:12px;letter-spacing:.04em}
 .cos-phone-note{margin:8px 0 0;font-size:13px}
