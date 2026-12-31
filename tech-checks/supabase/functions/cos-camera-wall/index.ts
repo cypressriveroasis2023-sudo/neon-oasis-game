@@ -443,6 +443,9 @@ Deno.serve(async request => {
       return reply({ ok: true, unit: unitKey, ip, adminUrl: 'https://' + ip, on: !!(st?.on) || !!wepPilotUnit(unitKey), issued: st?.issued ?? null });
     }
     if (step === 'sign') {
+      // Retired 31 Dec 2026: a COS certificate on a recorder's web server broke the customers' Avigilon app (CAMV 008).
+      // COS trusts each recorder's own factory certificate instead (action wep_pin). Nothing below this line runs.
+      if (step === 'sign') return reply({ ok: false, error: 'COS no longer makes certificates for recorders: one on a recorder breaks the customer\'s Avigilon app. Use Turn on instead.' }, 410);
       let csr;
       try { csr = await readCsr(String(body.csr ?? '')); } catch (e) { return reply({ ok: false, error: String((e as Error).message) }, 400); }
       try {

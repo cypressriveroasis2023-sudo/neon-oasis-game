@@ -1,5 +1,5 @@
 // Avigilon Web Endpoint on the unit card (James, 30 Dec 2026: "A" = build it into COS for Sniper 166 only).
-// Tech Check cos-camera-wall action "wep" signs in to the recorder over its COS-signed certificate, reads, signs out.
+// Tech Check cos-camera-wall action "wep" signs in to the recorder over its own factory certificate (pinned), reads, signs out.
 // Owner and IT only (the server checks). Pictures and clips come straight to this phone; COS keeps none of them.
 import {readParentAccessToken} from './cosPowerAlarms';
 
@@ -56,41 +56,18 @@ export async function wepMedia(unit: string, op: 'snapshot' | 'live' | 'clip', c
   } catch { return failed('Nothing came back. Check your connection and try again.'); }
 }
 
-/* Recorder certificate (James, 30 Dec 2026: "Yes"): COS signs the recorder's own request for the address it has confirmed,
-   then checks the recorder over its new certificate and switches Recorder video on. The request file is read on this
-   phone and only its text is sent; the signed certificate comes back as text to save as a file. */
-export type WepCertInfo = {ok: true; unit: string; ip: string; adminUrl: string; on: boolean; issued: {at: string; notAfter: string; ip: string} | null} | {ok: false; message: string};
-export type WepCertSigned = {ok: true; certPem: string; fileName: string; notAfter: string} | {ok: false; message: string};
-export type WepCertCheck = {ok: true; health: string} | {ok: false; message: string};
-const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-async function cert(step: string, unit: string, extra: Record<string, unknown>, fetcher: typeof fetch, token?: string | null) {
-  const r = await post({step, unit, ...extra}, fetcher, token, 'wep_cert');
-  if (!r) return {r: null, j: null};
-  return {r, j: await r.json().catch(() => null) as any};
-}
-export async function wepCertInfo(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<WepCertInfo> {
+/* Turn on (James, 31 Dec 2026: "build it that way where it trusts the certificate"): COS reads the recorder's own factory
+   certificate, reaches the recorder's video service over a connection that accepts only that exact certificate, and puts
+   its fingerprint on file. Nothing signs in to the recorder's admin page or changes the recorder, so the customer's
+   Avigilon app is untouched. Owner and IT only (the server checks). */
+export type WepTurnOn = {ok: true; unit: string; health: string} | {ok: false; message: string};
+export async function wepTurnOn(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<WepTurnOn> {
   try {
-    const {r, j} = await cert('info', unit, {}, fetcher, token); if (!r) return failed('Sign in to COS to continue.');
-    if (r.status !== 200 || j?.ok !== true || !IPV4.test(text(j?.ip, 15))) return failed(text(j?.error) || 'COS could not look up this recorder (' + r.status + ').');
-    const is = j.issued && typeof j.issued === 'object' ? {at: text(j.issued.at, 40), notAfter: text(j.issued.notAfter, 40), ip: text(j.issued.ip, 15)} : null;
-    return {ok: true, unit: text(j.unit, 40), ip: text(j.ip, 15), adminUrl: 'https://' + text(j.ip, 15), on: j.on === true, issued: is};
-  } catch { return failed('COS could not look up this recorder. Check your connection and try again.'); }
-}
-export async function wepCertSign(unit: string, csr: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<WepCertSigned> {
-  try {
-    if (!/BEGIN (NEW )?CERTIFICATE REQUEST/.test(csr) || csr.length > 12000) return failed('That is not a certificate request file. Choose the file the recorder made.');
-    const {r, j} = await cert('sign', unit, {csr}, fetcher, token); if (!r) return failed('Sign in to COS to continue.');
-    const pemText = text(j?.certPem, 8000);
-    if (r.status !== 200 || j?.ok !== true || !/^-----BEGIN CERTIFICATE-----/.test(pemText) || /PRIVATE/.test(pemText)) return failed(text(j?.error) || 'COS could not sign this request (' + r.status + ').');
-    return {ok: true, certPem: pemText, fileName: text(j.fileName, 80).replace(/[^A-Za-z0-9._-]/g, '') || 'COS-certificate.crt', notAfter: text(j.notAfter, 40)};
-  } catch { return failed('COS could not sign this request. Check your connection and try again.'); }
-}
-export async function wepCertCheck(unit: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<WepCertCheck> {
-  try {
-    const {r, j} = await cert('check', unit, {}, fetcher, token); if (!r) return failed('Sign in to COS to continue.');
-    if (r.status !== 200 || j?.ok !== true) return failed(text(j?.error) || 'The recorder could not be checked (' + r.status + ').');
-    return {ok: true, health: text(j.health, 40)};
-  } catch { return failed('The recorder could not be checked. Check your connection and try again.'); }
+    const r = await post({unit}, fetcher, token, 'wep_pin'); if (!r) return failed('Sign in to COS to continue.');
+    const j: any = await r.json().catch(() => null);
+    if (r.status !== 200 || j?.ok !== true || j?.dry === true) return failed(text(j?.error) || 'COS could not turn this recorder on (' + r.status + ').');
+    return {ok: true, unit: text(j.unit, 40), health: text(j.health, 40)};
+  } catch { return failed('COS could not reach the recorder. Check your connection and try again.'); }
 }
 
 /* What COS's scheduled recorder check last found for each set-up recorder (James, 31 Dec 2026: "yes"). Read only, Owner and IT;
