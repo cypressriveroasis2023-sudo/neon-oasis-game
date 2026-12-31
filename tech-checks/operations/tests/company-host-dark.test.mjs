@@ -9,10 +9,10 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split('service-basics-host.js?v=sniper-2-4-20261228').length-1,1);
   assert.equal(html.split('service-basics-host.css?v=20261016e').length-1,1);
   assert.equal(html.split('app.js?v=hino-truck-20261211').length-1,1);
-  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=shelf-came-20261229"></script>';
+  const ownerHostTag='<script type="module" src="./owner-transfer-host.js?v=owner-alerts-gold-20261231"></script>';
   assert.equal(html.split(ownerHostTag).length-1,1);
   // Reviewed extension: the Watchful setup check (James's install checklist spec, PR #603).
-  const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
+  const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-gold-20261231"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
   const startHereTag='    <script type="module" src="./start-here/host.js?v=snipers-20261231"></script>\n';

@@ -1001,7 +1001,7 @@ export function openWatchful(context, {onChange = () => {}, start = null, find =
     const w = window.open('', '_blank');
     if (!w) return tell('Allow pop-ups to open the printable page.', 'error');
     w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>' + titleText.replace(/[<&]/g, '') + '</title><link rel="stylesheet" href="'
-      + new URL('./style.css?v=ws-v5', import.meta.url).href + '"></head><body class="rp-page">' + html
+      + new URL('./style.css?v=ws-gold-20261231', import.meta.url).href + '"></head><body class="rp-page">' + html
       + '<p class="rp-noprint"><button onclick="print()">Print / Save as PDF</button></p></body></html>');
     w.document.close();
   }
@@ -1322,7 +1322,7 @@ async function count() {
   finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-v5', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=ws-gold-20261231', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'data-owner-route']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

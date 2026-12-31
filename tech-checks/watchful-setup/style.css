@@ -1,13 +1,13 @@
-/* Watchful setup check: phone first, in the COS look (graphite cards, champagne edges, gold main button; cosTheme.ts).
+/* Watchful setup check: phone first, in the COS look (black cards, gold edges, gold main button with dark words, red glow; the 31 Dec 2026 COS look).
    Status colours keep their meaning: red = returned / problem, amber = warning / unconfirmed, green = done / live, grey = unknown.
    Champagne is chrome only, never a status. The red COS mark stays. Buttons 56px+, one question per screen. */
-.ws-launch,.ws-dialog{--cos-lux:#7fb0ff;--cos-lux-strong:#ffffff;--cos-lux-soft:rgba(74,134,255,.34);--cos-lux-faint:rgba(74,134,255,.14);--cos-ink:#f1f4f8;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#1a1f29 0%,#10131a 60%,#0b0d12 100%);--cos-card-flat:#10131a;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%);--cos-gold-button-ink:#ffffff;--cos-radius:16px}
+.ws-launch,.ws-dialog{--cos-lux:#e2b544;--cos-lux-strong:#f6dc84;--cos-lux-soft:rgba(226,181,68,.38);--cos-lux-faint:rgba(226,181,68,.16);--cos-ink:#f1f4f8;--cos-mute:#98a1b0;--cos-hair:rgba(255,255,255,.07);--cos-card:radial-gradient(130% 90% at 0% 0%,#1d1d1d 0%,#111111 60%,#0b0b0b 100%);--cos-card-flat:#111111;--cos-card-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);--cos-gold-button:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%);--cos-gold-button-ink:#1a1408;--cos-radius:16px}
 .ws-launch{display:block;width:100%;margin:10px 0;min-height:64px;padding:14px 18px;border:1px solid var(--cos-lux-soft);border-radius:var(--cos-radius);background:var(--cos-card);box-shadow:var(--cos-card-edge);color:var(--cos-lux-strong);font:800 20px/1.25 system-ui;text-align:left;cursor:pointer;box-sizing:border-box}
 .ws-launch strong,.ws-launch b{color:var(--cos-lux-strong)}
 .ws-launch-alert{background:#2a1216;border:1px solid #ff5a6b;color:#fff}
-.ws-dialog{color-scheme:dark;color:var(--cos-ink);background:radial-gradient(900px 520px at 70% -10%,#1a1f29 0%,transparent 60%),#07090d;border:1px solid var(--cos-lux-faint);border-radius:16px;padding:0 16px 28px;box-sizing:border-box;width:min(600px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;font:18px/1.45 system-ui;overscroll-behavior:contain}
+.ws-dialog{color-scheme:dark;color:var(--cos-ink);background:radial-gradient(900px 420px at 50% -12%,rgba(227,38,45,.16) 0%,transparent 60%),#000;border:1px solid var(--cos-lux-faint);border-radius:16px;padding:0 16px 28px;box-sizing:border-box;width:min(600px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;font:18px/1.45 system-ui;overscroll-behavior:contain}
 .ws-dialog::backdrop{background:rgba(0,0,0,.8)}
-.ws-bar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:3;background:linear-gradient(180deg,#0c1119,#080b11);padding:12px 0;border-bottom:1px solid var(--cos-lux-soft)}
+.ws-bar{display:flex;align-items:center;gap:8px;position:sticky;top:0;z-index:3;background:linear-gradient(180deg,#111111,#050505);padding:12px 0;border-bottom:1px solid var(--cos-lux-soft)}
 .ws-brand{flex:1;font:900 14px/1 system-ui;letter-spacing:.12em;color:#ff4d5e;text-align:center}
 .ws-icon{min-width:52px;min-height:52px;border-radius:12px;border:1px solid var(--cos-lux-soft);background:transparent;color:var(--cos-ink);font-size:24px;cursor:pointer}
 .ws-icon[hidden]{visibility:hidden;display:block}
@@ -23,8 +23,8 @@
 .ws-sub{color:var(--cos-mute);font-size:16px;margin:4px 0}
 .ws-big{display:block;width:100%;min-height:60px;margin:12px 0;padding:14px 18px;border-radius:14px;border:1px solid var(--cos-lux-soft);background:transparent;color:var(--cos-ink);font:800 20px/1.3 system-ui;cursor:pointer;text-align:center;box-sizing:border-box}
 .ws-big:disabled{opacity:.45;cursor:not-allowed}
-.ws-go{background:var(--cos-gold-button);border-color:#ffffff;color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(74,134,255,.55),inset 0 1px 0 rgba(255,255,255,.45)}
-.ws-next{min-height:72px;font-size:22px;box-shadow:0 0 0 3px rgba(74,134,255,.28),0 6px 18px -8px rgba(74,134,255,.55)}
+.ws-go{background:var(--cos-gold-button);border-color:#f6dc84;color:var(--cos-gold-button-ink);box-shadow:0 6px 18px -8px rgba(226,181,68,.55),inset 0 1px 0 rgba(255,255,255,.45)}
+.ws-next{min-height:72px;font-size:22px;box-shadow:0 0 0 3px rgba(226,181,68,.28),0 6px 18px -8px rgba(226,181,68,.55)}
 .ws-stop{background:#2a1d10;border-color:#d58a3b;color:#ffd7a8}
 .ws-warnbtn{background:#3a2a08;border-color:#f0b429;color:#ffe9b0}
 .ws-quietbtn{background:transparent;border-color:var(--cos-hair);color:var(--cos-mute);font-weight:700}
@@ -53,16 +53,16 @@
 .ws-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .ws-chip{display:inline-block;padding:4px 10px;border-radius:999px;font:800 14px/1.3 system-ui;background:transparent;border:1px solid var(--cos-lux-faint);color:var(--cos-mute);white-space:nowrap}
 .ws-chip-returned{background:#ff3b4e;border-color:#ff3b4e;color:#fff}.ws-chip-awaiting_office{background:transparent;border-color:var(--cos-lux-soft);color:var(--cos-lux-strong)}.ws-chip-live{background:#2f9e5c;border-color:#2f9e5c;color:#fff}.ws-chip-cancelled{background:#555}
-.ws-progress{height:14px;background:#161b24;border:1px solid var(--cos-lux-faint);box-sizing:border-box;border-radius:999px;overflow:hidden;margin:12px 0 4px}
+.ws-progress{height:14px;background:#161616;border:1px solid var(--cos-lux-faint);box-sizing:border-box;border-radius:999px;overflow:hidden;margin:12px 0 4px}
 .ws-progress>div{height:100%;background:var(--cos-gold-button);border-radius:999px;transition:width .3s}
-.ws-input{display:block;width:100%;min-height:56px;margin:8px 0;padding:12px 14px;border-radius:12px;border:1px solid var(--cos-lux-soft);background:#0b0e14;color:var(--cos-ink);font:700 20px/1.3 system-ui;box-sizing:border-box}
+.ws-input{display:block;width:100%;min-height:56px;margin:8px 0;padding:12px 14px;border-radius:12px;border:1px solid var(--cos-lux-soft);background:#0b0b0b;color:var(--cos-ink);font:700 20px/1.3 system-ui;box-sizing:border-box}
 .ws-input:focus{outline:3px solid var(--cos-lux);outline-offset:1px}
 .ws-num{width:110px;text-align:center;font-size:30px;display:inline-block}
 .ws-pair{display:flex;align-items:center;gap:12px;margin:10px 0}
 .ws-of{font:800 22px/1 system-ui;color:var(--cos-mute)}
 .ws-field{display:block;margin:12px 0}
 .ws-field>span{display:block;font:700 13px/1.3 system-ui;letter-spacing:.12em;text-transform:uppercase;color:var(--cos-lux)}
-.ws-dialog textarea{display:block;width:100%;margin:8px 0;padding:12px;border-radius:12px;border:1px solid var(--cos-lux-soft);background:#0b0e14;color:var(--cos-ink);font:600 18px/1.4 system-ui;box-sizing:border-box}
+.ws-dialog textarea{display:block;width:100%;margin:8px 0;padding:12px;border-radius:12px;border:1px solid var(--cos-lux-soft);background:#0b0b0b;color:var(--cos-ink);font:600 18px/1.4 system-ui;box-sizing:border-box}
 .ws-photo{position:relative;overflow:hidden;cursor:pointer}
 .ws-file{position:absolute;inset:0;opacity:0;cursor:pointer}
 .ws-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
@@ -72,7 +72,7 @@
 .ws-section>summary{padding:14px;font:800 19px/1.3 system-ui;cursor:pointer;min-height:56px;box-sizing:border-box;display:flex;align-items:center}
 .ws-section>p,.ws-section>label{padding:0 14px}
 .ws-item{display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 14px;border:0;border-top:1px solid var(--cos-hair);background:transparent;color:var(--cos-ink);font:700 18px/1.3 system-ui;text-align:left;cursor:pointer}
-.ws-item-icon{flex:0 0 34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:900 18px/1 system-ui;background:#1c222d;color:var(--cos-ink)}
+.ws-item-icon{flex:0 0 34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:900 18px/1 system-ui;background:#1d1d1d;color:var(--cos-ink)}
 .ws-item-done .ws-item-icon,.ws-item-waived .ws-item-icon{background:#2f9e5c}
 .ws-item-na .ws-item-icon{background:#55556a}
 .ws-item-cannot_complete .ws-item-icon{background:#d58a3b}
@@ -91,7 +91,7 @@
 .ws-tab[aria-selected="true"],.ws-tab.ws-on{background:var(--cos-card);border-color:var(--cos-lux-soft);color:var(--cos-ink)}
 .ws-tab{flex:0 0 auto;min-height:52px;padding:10px 16px;border-radius:999px;border:1px solid var(--cos-lux-faint);background:transparent;color:var(--cos-mute);font:800 16px/1 system-ui;cursor:pointer}
 .ws-checkrow{display:flex;align-items:center;gap:12px;min-height:52px;font-weight:700}
-.ws-checkrow input{width:26px;height:26px;accent-color:#7fb0ff}
+.ws-checkrow input{width:26px;height:26px;accent-color:#e2b544}
 @media (prefers-reduced-motion:reduce){.ws-progress>div{transition:none}}
 @media (max-width:640px){.ws-dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:0 14px calc(28px + env(safe-area-inset-bottom))}.ws-bar{padding-top:calc(10px + env(safe-area-inset-top))}}
 
@@ -102,7 +102,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .ws-launch.ws-launch-al
    reporting, grey = unknown, blue = FYI, green = OK, dim = excluded. No "Offline" / "Down" anywhere. */
 .ws-job-line{display:inline-block;margin:2px 0 6px;padding:6px 12px;border-radius:999px;border:1px solid var(--cos-lux-soft);color:var(--cos-lux-strong);font:800 16px/1.3 system-ui}
 .ws-checkrow{display:flex;gap:12px;align-items:flex-start;min-height:48px;padding:8px 0;font-weight:700;cursor:pointer}
-.ws-checkrow input{width:28px;height:28px;flex:0 0 auto;accent-color:#7fb0ff;margin-top:2px}
+.ws-checkrow input{width:28px;height:28px;flex:0 0 auto;accent-color:#e2b544;margin-top:2px}
 .ws-cover{margin:10px 0}
 .ws-cover-tick{border:1px dashed var(--cos-lux-soft);border-radius:12px;padding:10px 12px}
 .ws-locked{opacity:.45;cursor:not-allowed}
