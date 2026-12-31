@@ -58,6 +58,14 @@ Screen and function source are in this repo (`CosHealthDesk.tsx`, `cosHealth.ts`
 active Owner or IT, read only). Rollback of the page is a revert of the merge of PR #1135; the function and the SQL
 read can stay, or go with the lines below.
 
+## 6. COS Health read made fast (same day, 11:15 AM CT)
+
+James opened the page and it said unavailable. The first `cos_job_health_v1()` joined the newest run id in as a row,
+so the planner scanned the whole 540 MB job log: 10 seconds, over the 8-second limit the API gives a call (the
+function answered 503). It was only timed as the database owner, which has no limit. The newest run id is now a plain
+sub-select, so the read walks the `runid` index: 0.35 s as `service_role` under the 8-second limit, same answer
+(74 jobs). Migration `cos_job_health_v1_fast`; the SQL file above carries the new text. No screen or function change.
+
 ## Rollback
 
 ```sql
