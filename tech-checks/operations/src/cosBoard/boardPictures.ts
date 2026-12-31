@@ -224,10 +224,26 @@ export function makeUnitPictures(d:Deps) {
     loading.set(k,task);
     return task;
   }
+  /* James, 30 Dec 2026: the pictures glitched every time the board read again. A picture already on screen keeps its own
+     decoded image element, moved into the redrawn card or row, so it never blinks blank while it is drawn again. */
+  const imgs=new Map<string,HTMLImageElement>();
+  function keptImg(src:string,alt:string,small:boolean){
+    const key=(small?'s|':'b|')+src;
+    let img=imgs.get(key);
+    // Still on screen somewhere else (the same picture in a row and a card tile): that place keeps it, this one gets its own.
+    if(img && !img.isConnected){ imgs.delete(key); imgs.set(key,img); img.alt=alt; return img; }
+    if(img) return h('img',{src,alt,decoding:'async'}) as HTMLImageElement;
+    img=h('img',{src,alt,decoding:'async'}) as HTMLImageElement;
+    imgs.set(key,img);
+    for(const k of imgs.keys()){ if(imgs.size<=600) break; imgs.delete(k); }
+    return img;
+  }
   function stamp(el:HTMLElement,at:string,small=false){
     el.dataset.capture=at;
-    el.textContent=age(at)+(small||!time(at)?'':' · '+d.when(time(at)/1000));
-    el.classList.toggle('old',!time(at)||Date.now()-time(at)>3*3600000);
+    const isOld=!time(at)||Date.now()-time(at)>3*3600000;
+    // An old picture is the age of the last saved still, not an alert: say so on the row so it is not read as down.
+    el.textContent=(small && isOld && time(at) ? 'Last pic ' : '')+age(at)+(small||!time(at)?'':' · '+d.when(time(at)/1000));
+    el.classList.toggle('old',isOld);
   }
   function paint(v:Unit,c:Choice,box:HTMLElement,clock:HTMLElement,small:boolean,badge?:HTMLElement){
     const id=frameKey(v,c), last=shown.get(id);
@@ -242,7 +258,7 @@ export function makeUnitPictures(d:Deps) {
     };
     mark(last);
     const show=(f:Frame)=>{
-      box.replaceChildren(h('img',{src:f.src,alt:small?'':c.label+' on '+v.k,decoding:'async'}));
+      box.replaceChildren(keptImg(f.src,small?'':c.label+' on '+v.k,small));
       if(small && !badge) box.append(clock);
       mark(f);
       stamp(clock,f.at,small);
@@ -270,6 +286,15 @@ export function makeUnitPictures(d:Deps) {
     const show=(row:HTMLElement)=>{
       const v=state.vmap?.[row.dataset.unitId||''];
       if(!v || !eligible(v) || row.querySelector('.unit-thumb')) return;
+      // James, 30 Dec 2026: the row showed the Video Wall's 3-day-old picture while the card had the recorder's current one.
+      const rp=d.recorder?.(v)?.pics?.[0];
+      if(rp){
+        const clock=h('span',{class:'thumb-age'});
+        const box=h('span',{class:'unit-thumb','aria-hidden':'true'},keptImg(rp.url,'',true),clock);
+        row.querySelector('.side')?.prepend(box);
+        stamp(clock,rp.at,true);
+        return;
+      }
       const c=current(v,choices.get(unitKey(v))||[]);
       if(!c || (!c.available && !shown.has(frameKey(v,c)))) return;
       const box=h('span',{class:'unit-thumb','aria-hidden':'true'});
@@ -399,12 +424,12 @@ export function makeUnitPictures(d:Deps) {
   let recPick='';
   function recorderPicture(v:Unit,rec:NonNullable<ReturnType<NonNullable<Deps['recorder']>>>){
     const p=rec.pics.find(x=>x.name===recPick) || rec.pics[0];
-    const frame=h('div',{class:'pic-frame'},h('img',{src:p.url,alt:p.name+' picture'}));
+    const frame=h('div',{class:'pic-frame'},keptImg(p.url,p.name+' picture',false));
     return [h('div',{class:'pic-head'},h('span',{class:'pic-source',text:'Recorder'}),h('strong',{text:p.name})),frame,
       h('div',{class:'pic-tools'},h('span',{class:'pic-health','data-health':'Current'},'Current'),h('span',{class:'pic-time',text:age(p.at)})),
       h('p',{class:'note',text:'Straight from the recorder over its secured connection. Kept only on this device.'}),
       h('div',{class:'pic-choices'},rec.pics.length>1 ? rec.pics.map(x=>h('button',{type:'button',class:'pic-choice','aria-pressed':String(x===p),title:x.name,
-        onclick:()=>{ recPick=x.name; panel(); }},h('span',{class:'pic-mini'},h('img',{src:x.url,alt:''})),h('span',{class:'pic-label',text:x.name.replace(/^.*?\b(cam(era)?\s*\d+).*$/i,'$1')}))) : []),
+        onclick:()=>{ recPick=x.name; panel(); }},h('span',{class:'pic-mini'},keptImg(x.url,'',true)),h('span',{class:'pic-label',text:x.name.replace(/^.*?\b(cam(era)?\s*\d+).*$/i,'$1')}))) : []),
       h('div',{class:'pic-actions'},h('button',{class:'pic-refresh',type:'button',disabled:rec.busy,onclick:()=>rec.refresh()},rec.busy?'Updating…':'Update picture'))];
   }
   function panel(){
@@ -589,7 +614,7 @@ export function makeUnitPictures(d:Deps) {
   function clear(){
     resetReview();
     for(const src of owned) URL.revokeObjectURL(src);
-    owned.clear(); failed.clear(); unreadable.clear(); held.clear(); batch=null; openJob='';
+    owned.clear(); imgs.clear(); failed.clear(); unreadable.clear(); held.clear(); batch=null; openJob='';
     access++; shown.clear(); loading.clear(); messages.clear(); busy.clear(); selected.clear();
     render();
   }

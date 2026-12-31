@@ -9,6 +9,9 @@
   st.textContent = 'html.cos-intro-pre,html.cos-intro-pre body{background:#000!important}html.cos-intro-pre body{visibility:hidden!important}';
   document.head.appendChild(st);
   root.classList.add('cos-intro-pre');
+  // Start the robot pictures now, so the intro has them when it lights up (29 Dec: 'a lil faster').
+  var base = (document.currentScript && document.currentScript.src || './cos-intro/early.js').replace(/[^/]*$/, '');
+  ['robot.jpg','eye.jpg','eyeR.jpg'].forEach(function(f){ var i = new Image(); i.decoding = 'async'; i.src = base + f; });
   function lift(){ root.classList.remove('cos-intro-pre'); }
   document.addEventListener('DOMContentLoaded', lift);
   setTimeout(lift, 4000);

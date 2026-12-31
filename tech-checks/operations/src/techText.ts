@@ -5,10 +5,11 @@
 import {readParentAccessToken} from './cosPowerAlarms';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-tech-text';
-export const TECH_TEXT_MAX = 480;
+import {TECH_TEXT_MAX, TECH_TEXT_MAX_SEGMENTS, inspectTechText, senderFirstName} from '../../supabase/functions/cos-tech-text/smsPolicy.ts';
+export {TECH_TEXT_MAX};
 
 export type TextPerson = {id: string; name: string; role: string; last4: string};
-export type TextPeople = {ok: true; me: string; people: TextPerson[]; recent: Array<{to: string; by: string; at: string; status: string}>} | {ok: false; message: string};
+export type TextPeople = {ok: true; me: string; ownerText?: boolean; ownersNeedingPhone?: Array<{id: string; name: string}>; people: TextPerson[]; recent: Array<{to: string; by: string; at: string; status: string}>} | {ok: false; message: string};
 export type TextResult = {ok: boolean; message: string; results: Array<{name: string; sent: boolean; why?: string}>};
 export type TechTextOpen = {to?: string[]; toUsername?: string; text?: string; title?: string};
 
@@ -25,16 +26,43 @@ export async function readTextPeople(fetcher: typeof fetch = fetch, token?: stri
     const {status, json} = await call({action: 'people'}, fetcher, token);
     if (status !== 200 || json?.ok !== true || !Array.isArray(json.people)) return {ok: false, message: s(json?.error) || 'COS could not read who can be texted (' + status + ').'};
     const people = json.people.map((p: any) => ({id: s(p?.id, 40), name: s(p?.name, 60), role: s(p?.role, 20), last4: s(p?.last4, 4)}))
-      .filter((p: TextPerson) => /^[0-9a-f-]{36}$/i.test(p.id) && p.name);
+      .filter((p: TextPerson) => /^[0-9a-f-]{36}$/i.test(p.id) && p.name &&
+        (p.role==='it'||p.role==='service'||(json.ownerText===true&&p.role==='owner')));
     const recent = Array.isArray(json.recent) ? json.recent.map((r: any) => ({to: s(r?.to, 60), by: s(r?.by, 60), at: s(r?.at, 40), status: s(r?.status, 40)})) : [];
-    return {ok: true, me: s(json.me, 60), people, recent};
+    const ownerText = json.ownerText === true;
+    const ownersNeedingPhone = ownerText && Array.isArray(json.ownersNeedingPhone)
+      ? json.ownersNeedingPhone.map((p:any)=>({id:s(p?.id,40),name:s(p?.name,60)}))
+        .filter((p:{id:string;name:string})=>/^[0-9a-f-]{36}$/i.test(p.id)&&p.name) : [];
+    return {ok: true, me: s(json.me, 60), ownerText, ownersNeedingPhone, people, recent};
   } catch { return {ok: false, message: 'COS could not read who can be texted. Check your connection.'}; }
+}
+
+export const textPersonRole = (role:string) => role==='owner' ? 'Owner' : role==='it' ? 'IT' : 'Service';
+export function ownerCellNumber(value:string): string | null {
+  if (!/^[+0-9(). -]+$/.test(value.trim())) return null;
+  const digits=value.replace(/\D/g,'');
+  const full=digits.length===10?'1'+digits:digits;
+  return /^1[2-9][0-9]{2}[2-9][0-9]{6}$/.test(full)?'+'+full:null;
+}
+export async function enrollOwnerPhone(to:string, phone:string, fetcher:typeof fetch=fetch, token?:string|null):
+  Promise<{ok:true;last4:string}|{ok:false;message:string}> {
+  const valid=ownerCellNumber(phone);
+  if (!valid || !/^[0-9a-f-]{36}$/i.test(to)) return {ok:false,message:'Select an Owner and type a valid US cell number.'};
+  try {
+    const {status,json}=await call({action:'enroll_owner',to,phone:valid},fetcher,token);
+    return status===200&&json?.ok===true&&json.saved===true&&json.last4===valid.slice(-4)
+      ? {ok:true,last4:json.last4}
+      : {ok:false,message:s(json?.error)||'Phone not confirmed saved. Read the contact list before trying again.'};
+  } catch {
+    return {ok:false,message:'Phone not confirmed saved. Read the contact list before trying again.'};
+  }
 }
 
 export async function sendTechText(to: string[], text: string, fetcher: typeof fetch = fetch, token?: string | null): Promise<TextResult> {
   const words = text.trim();
   if (!to.length || !words) return {ok: false, message: 'Pick at least one tech and type a message.', results: []};
-  if (words.length > TECH_TEXT_MAX) return {ok: false, message: 'Keep it to ' + TECH_TEXT_MAX + ' letters.', results: []};
+  const budget = inspectTechText(words, '');
+  if (!budget.ok) return {ok: false, message: budget.reason, results: []};
   try {
     const {status, json} = await call({action: 'send', to, text: words}, fetcher, token);
     const results = Array.isArray(json?.results) ? json.results.map((r: any) => ({name: s(r?.name, 60), sent: r?.sent === true, why: s(r?.why) || undefined})) : [];
@@ -107,23 +135,28 @@ export function openTechText(opts: TechTextOpen = {}, deps: {read?: typeof readT
   read().then(p => {
     box.replaceChildren(...head);
     if (!p.ok) { box.append(el('div', {class: 'ttx-say bad', role: 'alert'}, p.message)); return; }
-    const area = el('textarea', {id: 'ttxText', 'aria-label': 'Message', maxlength: String(TECH_TEXT_MAX + 40), placeholder: 'What do they need to do?'});
+    const area = el('textarea', {id: 'ttxText', 'aria-label': 'Message', placeholder: 'What do they need to do?'});
     area.value = opts.text ?? '';
-    const count = el('div', {class: 'ttx-count'});
+    const count = el('div', {id: 'ttxCount', class: 'ttx-count', role: 'status', 'aria-live': 'polite'});
+    area.setAttribute('aria-describedby', 'ttxCount');
     const sendBtn = el('button', {class: 'ttx-send', type: 'button'}, 'Send text');
     const say = el('div', {});
     const people = el('div', {class: 'ttx-people', role: 'group', 'aria-label': 'Who gets it'});
+    let sending = false;
     const draw = () => {
-      const n = area.value.trim().length;
-      count.textContent = n + ' of ' + TECH_TEXT_MAX; count.className = 'ttx-count' + (n > TECH_TEXT_MAX ? ' over' : '');
-      sendBtn.disabled = !chosen.size || !n || n > TECH_TEXT_MAX;
-      sendBtn.textContent = chosen.size > 1 ? 'Send to ' + chosen.size + ' techs' : 'Send text';
+      const budget = inspectTechText(area.value, senderFirstName(p.me));
+      count.textContent = budget.chars + ' of ' + TECH_TEXT_MAX + ' characters including COS prefix and sender name · ' +
+        budget.segments + ' of ' + TECH_TEXT_MAX_SEGMENTS + ' estimated SMS segments (billed per segment)' +
+        (area.value.trim() && !budget.ok ? '. ' + budget.reason : '');
+      count.className = 'ttx-count' + (area.value.trim() && !budget.ok ? ' over' : '');
+      sendBtn.disabled = sending || !chosen.size || !budget.ok;
+      sendBtn.textContent = sending ? 'Sending…' : chosen.size > 1 ? 'Send to ' + chosen.size + (p.ownerText ? ' people' : ' techs') : 'Send text';
     };
-    if (!p.people.length) people.append(el('p', {}, 'No tech has a phone on file. Techs add theirs in Tech Check, More tools, Phone alerts.'));
+    if (!p.people.length) people.append(el('p', {}, p.ownerText ? 'No eligible staff or Owner has a phone on file. Enroll an Owner under More > Text customers.' : 'No tech has a phone on file. Techs add theirs in Tech Check, More tools, Phone alerts.'));
     for (const person of p.people) {
       if (opts.toUsername && person.name.toLowerCase().startsWith(opts.toUsername.toLowerCase())) chosen.add(person.id);
       const b = el('button', {class: 'ttx-person', type: 'button', 'aria-pressed': String(chosen.has(person.id)), 'data-person': person.id},
-        el('b', {}, person.name), el('small', {}, (person.role === 'it' ? 'IT' : 'Service') + ' · ends ' + person.last4));
+        el('b', {}, person.name), el('small', {}, textPersonRole(person.role) + ' · ends ' + person.last4));
       b.addEventListener('click', () => { chosen.has(person.id) ? chosen.delete(person.id) : chosen.add(person.id); b.setAttribute('aria-pressed', String(chosen.has(person.id))); draw(); });
       people.append(b);
     }
@@ -135,8 +168,10 @@ export function openTechText(opts: TechTextOpen = {}, deps: {read?: typeof readT
     }
     area.addEventListener('input', draw);
     sendBtn.addEventListener('click', async () => {
-      sendBtn.disabled = true; sendBtn.textContent = 'Sending…';
+      if (sending || !chosen.size || !inspectTechText(area.value, senderFirstName(p.me)).ok || sendBtn.disabled) return;
+      sending = true; draw();
       const r = await send([...chosen], area.value);
+      sending = false;
       say.className = 'ttx-say ' + (r.ok ? 'ok' : 'bad'); say.setAttribute('role', r.ok ? 'status' : 'alert');
       const misses = r.results.filter(x => !x.sent);
       say.replaceChildren(r.message, misses.length ? el('ul', {}, ...misses.map(x => el('li', {}, x.name + ': ' + (x.why || 'not sent')))) : '');
