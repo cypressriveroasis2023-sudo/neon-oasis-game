@@ -74,16 +74,28 @@ type Backend = {
   repairPlayback?: (caseId: string, entryId: string, revision?: number) => Promise<unknown>;
   nativeReviewShadow?: () => Promise<unknown>;
 };
+// The case owner is the one bound Owner (cos_investigator_owner). James, 31 Dec 2026: IT gets
+// everything he can do on Investigate. An active IT account works in the bound Owner's cases, so every
+// case stays filed under the Owner and the worker, alerts and Vision tasks are unchanged.
 async function owner(db: any, token: string) {
   const { data, error } = await db.auth.getUser(token);
   const u = data?.user;
   if (error || !uuid(u?.id) || !u?.email_confirmed_at) return null;
-  const { data: bound } = await db.from('cos_investigator_owner').select('user_id').eq('user_id', u.id)
+  const { data: p } = await db.from('profiles').select('role,active,archived_at,must_change_password')
+    .eq('user_id', u.id).maybeSingle();
+  if (!p || p.active !== true || p.archived_at) return null;
+  if (p.role === 'owner') {
+    const { data: bound } = await db.from('cos_investigator_owner').select('user_id').eq('user_id', u.id)
+      .maybeSingle();
+    return bound?.user_id === u.id ? u.id : null;
+  }
+  if (p.role !== 'it' || p.must_change_password === true) return null;
+  const { data: bound } = await db.from('cos_investigator_owner').select('user_id').eq('singleton', true)
     .maybeSingle();
-  if (bound?.user_id !== u.id) return null;
-  const { data: p } = await db.from('profiles').select('role,active,archived_at').eq('user_id', u.id)
+  if (!uuid(bound?.user_id)) return null;
+  const { data: op } = await db.from('profiles').select('role,active,archived_at').eq('user_id', bound.user_id)
     .maybeSingle();
-  return p?.role === 'owner' && p.active === true && !p.archived_at ? u.id : null;
+  return op?.role === 'owner' && op.active === true && !op.archived_at ? bound.user_id : null;
 }
 
 export async function detail(db: any, j: any, archived = false) {
@@ -247,7 +259,7 @@ export function handler({ db, run, probe, repairPlayback, nativeReviewShadow }: 
       const token = /^Bearer (\S+)$/i.exec(req.headers.get('Authorization') || '')?.[1];
       if (!token || token.length > 8192) return bad('Sign in to COS.', 401);
       const who = await owner(db, token);
-      if (!who) return bad('Private owner access required.', 403);
+      if (!who) return bad('Owner or IT access required.', 403);
       const mine = () => db.from(table).select('*').eq('owner_id', who);
       const conflict = () => bad('This case changed. Refresh it before continuing.', 409);
       if (b.action === 'sites') {

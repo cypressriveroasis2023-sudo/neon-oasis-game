@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {matchWatchful, previewWatchful, undoWatchful, lastWatchful, parseRun} from '../src/matchWatchful.ts';
+import {matchWatchful, previewWatchful, undoWatchful, lastWatchful, parseRun, linkOptions, linkSet} from '../src/matchWatchful.ts';
 import {mwWord, mwLines, mwSummary, mwCanUndo, mwStartOver} from '../src/cosBoard/boardMatch.ts';
 import {flipAct} from '../src/cosBoard/boardCamSet.ts';
 
@@ -207,4 +207,25 @@ test('a press that failed outright offers Start over only when another press can
 test('the last press carries whether Start over is offered when the card opens', async () => {
   const l = await lastWatchful('LAB 1', answer(200, {ok: true, live: true, start_over: true, running: false, last: {id: 9, at: '2026-12-17T12:40:00Z', status: 'partly', site: 'Lab site', by: 'owner@example.com', undone_at: null}}), 't');
   assert.equal(l.data.startOver, true); assert.equal(l.data.running, false);
+});
+
+// 31 Dec 2026 (James: "A yes"): a unit on no holiday list gets its Watchful site from a pick on the card.
+test('the card asks for the Watchful sites and saves the one picked', async () => {
+  const sent = [];
+  const opts = {ok: true, unit: 'SOLAR SPOTTER 009', link: null, mhelp_site: 'Duke Construction: Rock Creek Phase II',
+    sites: [{id: '01a2c829-6188-7dd2-9113-69f933670e53', name: 'Duke Construction - Rock Creek Phase II', likely: true},
+      {id: 'e750e99d-0000-4000-8000-000000000001', name: 'Other site', likely: false}, {name: 'no id'}]};
+  const f = async (url, init) => { sent.push(JSON.parse(init.body)); return {status: 200, json: async () => opts}; };
+  const r = await linkOptions('SOLAR SPOTTER 009', f, 't');
+  assert.equal(r.ok, true);
+  assert.equal(r.data.mhelpSite, 'Duke Construction: Rock Creek Phase II');
+  assert.equal(r.data.sites.length, 2);
+  assert.equal(r.data.sites[0].likely, true);
+  assert.deepEqual(sent[0], {action: 'link_options', unit: 'SOLAR SPOTTER 009'});
+  const saved = {...opts, link: {id: opts.sites[0].id, name: opts.sites[0].name, source: 'hand', by: 'jmartin@camerasonsite.com'}};
+  const s = await linkSet('SOLAR SPOTTER 009', opts.sites[0].id, async (u, init) => { sent.push(JSON.parse(init.body)); return {status: 200, json: async () => saved}; }, 't');
+  assert.deepEqual(sent[1], {action: 'link_set', unit: 'SOLAR SPOTTER 009', watchful_project_id: opts.sites[0].id});
+  assert.equal(s.data.link.source, 'hand');
+  const refused = await linkSet('X', 'bad', answer(400, {error: 'Pick a Watchful site from the list.'}), 't');
+  assert.equal(refused.ok, false);
 });

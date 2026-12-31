@@ -5178,7 +5178,7 @@ const VIEWS = { board:["viewBoard","tabBoard"], investigations:["viewInvestigati
    Vision's Cases, the Footage pull and Motion were three tabs for one job. They are one tab now; the three screens
    stay exactly as they were and a small switch at the top of each moves between them. #tabInvestigations is the
    one tab (labelled Investigate); #tabFoot and #tabMotion still exist and still say whether their read answered
-   (their `hidden`), but are not drawn. The Cases part shows only for the verified Owner. */
+   (their `hidden`), but are not drawn. The Cases part shows for the bound Owner and for active IT (James, 31 Dec 2026); it shows once the server answers the case list. */
 const INV = { owner:false, sub:"", navs:{} };
 const INV_SUBS = [["investigations","Cases"],["foot","Footage"],["motion","Motion"]];
 function invAvail(){ return { investigations:INV.owner, foot:!$("tabFoot").hidden, motion:!$("tabMotion").hidden }; }
