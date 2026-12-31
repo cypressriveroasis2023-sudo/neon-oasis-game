@@ -18,3 +18,20 @@ test('errors in plain words, never the raw text', () => {
   assert.match(plainError('camera did not answer'), /did not answer/);
   assert.equal(plainError(null), '');
 });
+
+test('Snipers and CAM Vs: one line per unit, cameras by port order, Watchful backups say so, no port shown', async () => {
+  const {avigUnitList, avigCameras} = await import('./rules.ts');
+  const u = {camera_device_id: 609, unit_key: 'SNIPER 318', placement: 'FIELD', customer: 'Rock Creek'};
+  const pics = [
+    {device: 609, unit: 'SNIPER 318', port: 1500, camera: 'Camera 2', at: '2026-12-31T17:00:00Z', url: 'https://x/2', skip: 'refused the login', src: 'direct'},
+    {device: 609, unit: 'SNIPER 318', port: 1400, camera: 'Camera 1', at: '2026-12-31T17:05:00Z', url: 'https://x/1', skip: null, src: 'direct'},
+    {device: 700, unit: 'CAMV 013', port: 0, camera: 'Camera 1', at: '2026-12-31T10:00:00Z', url: 'https://x/w', skip: null, src: 'watchful'}];
+  assert.deepEqual(avigUnitList([u], pics), [{unit: 'SNIPER 318', customer: 'Rock Creek', placement: 'FIELD', cameras: 2, newest: '2026-12-31T17:05:00Z'}]);
+  const cams = avigCameras(u, pics);
+  assert.deepEqual(cams.map(c => c.camera), ['SNIPER 318 Camera 1', 'SNIPER 318 Camera 2']);
+  assert.match(cams[1].why, /login/);
+  assert.equal(JSON.stringify(cams).includes('1500'), false);
+  const w = avigCameras({camera_device_id: 700, unit_key: 'CAMV 013', placement: 'FIELD', customer: ''}, pics);
+  assert.equal(w[0].note, 'Last alarm picture from Watchful');
+  assert.deepEqual(avigUnitList([{camera_device_id: 9, unit_key: 'SNIPER 1', placement: null, customer: null}], []), [{unit: 'SNIPER 1', customer: '', placement: '', cameras: 1, newest: null}]);
+});

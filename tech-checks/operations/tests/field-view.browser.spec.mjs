@@ -22,7 +22,10 @@ async function fieldRoute(page){
   const unit={unit:'SPOTTER 247',customer:'Rock Creek',placement:'FIELD',cameras:[
    {id:11,camera:'SPOTTER 247 CAM 1',takenAt:taken,ok:true,why:'',thumb:'https://pictures.example/1.jpg',video:null},
    {id:12,camera:'SPOTTER 247 CAM 2',takenAt:null,ok:false,why:'The camera did not answer. Check its power and the router.',thumb:null,video:null}]};
-  if(b.action==='units')return route.fulfill({headers:h,json:{ok:true,units:[{unit:'SPOTTER 247',customer:'Rock Creek',placement:'FIELD',cameras:2},{unit:'SPOTTER 264',customer:'Other',placement:'FIELD',cameras:4}]}});
+  if(b.action==='units')return route.fulfill({headers:h,json:{ok:true,units:[{unit:'SNIPER 318',customer:'Blazer',placement:'FIELD',cameras:2},{unit:'SPOTTER 247',customer:'Rock Creek',placement:'FIELD',cameras:2},{unit:'SPOTTER 264',customer:'Other',placement:'FIELD',cameras:4}]}});
+  if(b.action==='unit'&&b.unit==='SNIPER 318')return route.fulfill({headers:h,json:{ok:true,unit:'SNIPER 318',customer:'Blazer',placement:'FIELD',kind:'avigilon',cameras:[
+   {id:'609-1',camera:'SNIPER 318 Camera 1',takenAt:new Date().toISOString(),ok:true,why:'',note:'',thumb:'https://pictures.example/s1.jpg',video:null},
+   {id:'609-2',camera:'SNIPER 318 Camera 2',takenAt:'2026-12-31T09:00:00Z',ok:true,why:'',note:'Last alarm picture from Watchful',thumb:'https://pictures.example/s2.jpg',video:null}]}});
   if(b.action==='unit')return route.fulfill({headers:h,json:{ok:true,...unit}});
   if(b.action==='pictures'){taken=new Date().toISOString();unit.cameras[0].takenAt=taken;return route.fulfill({headers:h,json:{ok:true,...unit,results:[{id:11,camera:'SPOTTER 247 CAM 1',ok:true,why:''},{id:12,camera:'SPOTTER 247 CAM 2',ok:false,why:'The camera did not answer. Check its power and the router.'}]}});}
   return route.fulfill({status:400,headers:h,json:{error:'Unknown request.'}});
@@ -61,5 +64,19 @@ test('Service finds a unit, sees its last pictures and gets new ones',async({pag
  await expect(sheet.locator('[data-cam="11"]')).toContainText('Just now');
  expect(asked).toEqual(['units','unit','pictures']);
  expect(await sheet.textContent()).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/); // never an address
+ expect(f.errors).toEqual([]);
+});
+
+test('Service sees a Sniper\'s cameras too, and a Watchful backup picture says so',async({page})=>{
+ await serviceHome(page);const asked=await fieldRoute(page);
+ await panel(page).getByRole('group',{name:'Tech Check or COS'}).getByRole('button',{name:'COS'}).click();
+ const cos=panel(page).getByRole('region',{name:'COS unit pictures'});
+ await cos.getByLabel('Find a unit').fill('318');
+ await cos.getByRole('button',{name:/SNIPER 318/}).click();
+ await expect(cos.locator('[data-cam="609-1"] img')).toBeVisible();
+ await expect(cos.locator('[data-cam="609-2"]')).toContainText('Last alarm picture from Watchful');
+ await expect(cos.getByRole('button',{name:'Get new pictures of SNIPER 318'})).toBeVisible();
+ expect(asked).toEqual(['units','unit']);
+ expect(await cos.textContent()).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b|1[4-9]00\b/);
  expect(f.errors).toEqual([]);
 });
