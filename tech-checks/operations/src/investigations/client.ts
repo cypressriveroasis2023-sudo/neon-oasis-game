@@ -109,7 +109,7 @@ export async function readCases(body:Command|Read, fetcher=fetch, token?:string|
   return item;
 }
 
-// The COS register's locations for the chosen days, for the site picker. Owner only.
+// The COS register's locations for the chosen days, for the site picker. Owner and IT.
 export async function readSites(begin:number, end:number, fetcher=fetch, token?:string|null):Promise<{site:string;units:string[]}[]> {
   const access=token===undefined ? await readParentAccessToken() : token;
   if(!access) throw new CaseError('Sign in to COS to continue.',401);
