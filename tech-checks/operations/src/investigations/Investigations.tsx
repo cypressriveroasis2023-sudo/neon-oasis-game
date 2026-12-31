@@ -497,14 +497,26 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
   return createPortal(<>
     <style>{investigationsCSS}</style>
     <div className="iv-main">
-      <div className="iv-row iv-nav">
-        {selected ? <button className="iv-btn" disabled={busy} onClick={()=>select(past?selected:'')}>{past?'‹ Current case':'‹ All investigations'}</button>
-          : <div className="iv-brand">
-              <img src={new URL('./resources/company-logo-poster.webp',document.baseURI).href} alt="Cameras Onsite"/>
-              <div><div className="iv-eyebrow">Owner and IT</div><h2>Vision investigations</h2></div>
-            </div>}
-        <button className="iv-btn" disabled={busy} onClick={()=>{setError('');setRenew(t=>t+1);refresh();}}>Refresh cases</button>
-      </div>
+      {selected ? <div className="iv-row iv-nav">
+          <button className="iv-btn" disabled={busy} onClick={()=>select(past?selected:'')}>{past?'‹ Current case':'‹ All investigations'}</button>
+          <button className="iv-btn" disabled={busy} onClick={()=>{setError('');setRenew(t=>t+1);refresh();}}>Refresh cases</button>
+        </div>
+        : <header className="iv-hero">
+          <img className="iv-hero-mark" src={new URL('./resources/cos-wordmark.webp',document.baseURI).href} alt="Cameras Onsite" width={1451} height={506}/>
+          <div className="iv-hero-text">
+            <div className="iv-eyebrow">Owner and IT</div>
+            <h2>Vision investigations</h2>
+            <p className="iv-hero-line">Vision looks through the footage for you, in the background. You approve every report.</p>
+          </div>
+          <div className="iv-hero-side">
+            <div className="iv-hero-stats" aria-label="Cases right now">
+              <span className={'iv-hero-stat needs'+(tally.needs?' on':'')}><b>{tally.needs}</b>need you</span>
+              <span className="iv-hero-stat working"><b>{tally.working}</b>working</span>
+              <span className="iv-hero-stat done"><b>{tally.done}</b>done</span>
+            </div>
+            <button className="iv-btn" disabled={busy} onClick={()=>{setError('');setRenew(t=>t+1);refresh();}}>Refresh cases</button>
+          </div>
+        </header>}
       {(error || readError || detailError) && <div className="iv-warning" role="alert">{displayText(error || detailError || readError)}</div>}
       {busy && <p role="status">Saving your request…</p>}
       {selected ? item ?

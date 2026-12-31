@@ -169,4 +169,44 @@ select.iv-input{appearance:auto}
 .iv-arch-row{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:center;margin-top:8px}
 .iv-arch-row .iv-case{opacity:.85}
 @media(max-width:520px){.iv-arch-row{grid-template-columns:1fr}.iv-arch-row>.iv-btn{justify-self:start}}
+/* 31 Dec 2026 (James, 11:01 AM CT: "Needs to be more of an AMAZING COS look ... It's narrow and the logo is off").
+   The whole board width; the COS wordmark with no box behind it; the form stays beside the cases on a desk. */
+.iv-main{max-width:none;margin:4px 0 0}
+.iv-hero{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:clamp(14px,2.4vw,30px);
+  padding:clamp(16px,2.4vw,26px) clamp(16px,2.6vw,30px);border-radius:18px;overflow:hidden;margin-bottom:18px;
+  border:1px solid #2b4672;background:radial-gradient(120% 160% at 0% 0%,#1d3f7a 0%,#0d2244 42%,#061022 100%);
+  box-shadow:0 20px 44px -28px #4a86ff,inset 0 1px 0 #7fb0ff33}
+.iv-hero::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,transparent,#e3262d 18%,#e3262d 50%,transparent 85%);opacity:.85}
+.iv-hero-mark{width:clamp(150px,19vw,250px);height:auto;filter:drop-shadow(0 6px 18px #000a) drop-shadow(0 0 22px #e3262d33)}
+.iv-hero-text{display:grid;gap:4px;min-width:0}
+.iv-hero-text h2{font-size:clamp(25px,3vw,38px);line-height:1.08;letter-spacing:-.01em}
+.iv-hero-line{color:#c9d7ec;font-size:15px;max-width:52ch}
+.iv-hero-side{display:grid;gap:10px;justify-items:end}
+.iv-hero-stats{display:flex;gap:8px}
+.iv-hero-stat{display:grid;justify-items:center;min-width:76px;padding:8px 10px;border-radius:14px;border:1px solid #2b4672;background:#0a1830cc;
+  font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:#9db8e6}
+.iv-hero-stat b{font:760 24px/1.05 var(--display);letter-spacing:0;color:#f4f6fa}
+.iv-hero-stat.working b{color:#90c8ff}.iv-hero-stat.done b{color:#69edbb}
+.iv-hero-stat.needs.on{border-color:#ffca75;box-shadow:0 0 18px -6px #ffca75}.iv-hero-stat.needs.on b{color:#ffca75}
+.iv-hero-side .iv-btn{min-height:38px;font-size:13.5px}
+@media(min-width:900px){
+  .iv-layout{grid-template-columns:minmax(380px,460px) minmax(0,1fr);gap:22px}
+  .iv-layout>.iv-intake{position:sticky;top:12px}
+  .iv-cases>h3{font-size:22px}
+}
+@media(min-width:1180px){
+  .iv-cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}
+  .iv-cases>*{grid-column:1/-1;margin-top:0!important}
+  .iv-cases>.iv-case{grid-column:auto}
+}
+.iv-body{max-width:1100px}
+.iv-fields .iv-input{min-width:0;padding-inline:10px}
+.iv-fields label{min-width:0}
+.iv-fields input[type=time]::-webkit-calendar-picker-indicator,.iv-fields input[type=date]::-webkit-calendar-picker-indicator{margin-left:2px}
+@media(max-width:899px){
+  .iv-hero{grid-template-columns:minmax(0,1fr);justify-items:start;gap:12px}
+  .iv-hero-mark{width:min(220px,62vw)}
+  .iv-hero-side{justify-items:stretch;width:100%}
+  .iv-hero-stats .iv-hero-stat{flex:1}
+}
 `;
