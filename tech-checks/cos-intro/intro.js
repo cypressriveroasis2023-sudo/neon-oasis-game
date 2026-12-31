@@ -1,7 +1,7 @@
 /* COS opening intro (James, 17 Dec 2026): Vision, the COS robot, fades in, a red target locks on his left eye, the camera
    pushes into it and it settles into the COS eye above "COS", which then looks around while COS loads. The bar follows the
    real steps: sign-in, then the board's own data-cos-board (loading / cameras / official), the same signal
-   cos-launch-hold.js waits on. The full intro (about 2.5 s since 29 Dec) plays on every open (James, 17 Dec, and again 18 Dec 9:12 AM: "I want my robot intro"; the once-a-day trial that morning hid it). There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
+   cos-launch-hold.js waits on. The full intro (about 2 s since 30 Dec) plays on every open (James, 17 Dec, and again 18 Dec 9:12 AM: "I want my robot intro"; the once-a-day trial that morning hid it). There is no skip (18 Dec). It never takes clicks (pointer-events:none), never shows in a frame or under
    automation, stays up while COS signs in or holds for the board (so the older splash is never seen), and leaves the sign-in screen as soon as the logo is up. Pictures: ./cos-intro/. */
 (function(){
   if (window.top !== window || navigator.webdriver || !document.body) { document.documentElement.classList.remove('cos-intro-pre'); return; }
@@ -104,11 +104,11 @@
     }
     function full() {
       root.className = '';
-      later(() => { gl.className = gr.className = 'cs-glow flick'; }, 40);
-      later(() => { root.classList.add('lit'); gl.className = gr.className = 'cs-glow on'; }, 200);
-      later(() => root.classList.add('scan'), 250);
-      later(() => root.classList.add('sweep'), 450);
-      later(() => root.classList.add('titled'), 500);
+      later(() => { gl.className = gr.className = 'cs-glow flick'; }, 30);
+      later(() => { root.classList.add('lit'); gl.className = gr.className = 'cs-glow on'; }, 150);
+      later(() => root.classList.add('scan'), 180);
+      later(() => root.classList.add('sweep'), 320);
+      later(() => root.classList.add('titled'), 350);
       later(() => {
         const p = eyePx(cfg.zoomEye === 'L' ? cfg.eyeL : cfg.eyeR), big = p.d * 6, sm = p.d * 2.8;
         Object.assign(ret.style, { left: (p.x - big / 2) + 'px', top: (p.y - big / 2) + 'px', width: big + 'px', height: big + 'px' });
@@ -116,9 +116,9 @@
           { opacity: 0, left: (p.x - big / 2) + 'px', top: (p.y - big / 2) + 'px', width: big + 'px', height: big + 'px' },
           { opacity: 1, left: (p.x - sm / 2) + 'px', top: (p.y - sm / 2) + 'px', width: sm + 'px', height: sm + 'px', offset: .7 },
           { opacity: 1, left: (p.x - sm / 2) + 'px', top: (p.y - sm / 2) + 'px', width: sm + 'px', height: sm + 'px' }
-        ], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
-      }, 1000);
-      later(() => { root.classList.add('untitled'); }, 1300);
+        ], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
+      }, 700);
+      later(() => { root.classList.add('untitled'); }, 950);
       later(() => {
         ret.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
         const p = eyePx(cfg.zoomEye === 'L' ? cfg.eyeL : cfg.eyeR);
@@ -130,7 +130,7 @@
         const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
         const sm = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
         const lerp = (a, b, t) => a + (b - a) * t;
-        const T1 = 850, T2 = 0, t0 = performance.now();
+        const T1 = 700, T2 = 0, t0 = performance.now();
         const frame = now => {
           const el = now - t0; let x, y, r, fade;
           const e = ease(Math.min(1, el / T1)); x = lerp(A.x, C.x, e); y = lerp(A.y, C.y, e); r = A.r * Math.pow(C.r / A.r, e); fade = sm(.1, .8, el / T1);
@@ -141,10 +141,10 @@
           if (el < T1 + T2) raf = requestAnimationFrame(frame);
         };
         raf = requestAnimationFrame(frame);
-      }, 1420);
-      later(() => { logo.className = 'show'; cam.className = 'gone'; }, 2270);
-      later(() => { logo.classList.add('look'); startLook(); }, 2650);
-      later(() => { introDone = true; markFull(); if (pendingDone) finish(); }, 2700);
+      }, 1040);
+      later(() => { logo.className = 'show'; cam.className = 'gone'; }, 1740);
+      later(() => { logo.classList.add('look'); startLook(); }, 1950);
+      later(() => { introDone = true; markFull(); if (pendingDone) finish(); }, 2000);
     }
     function short() {
       cam.className = 'gone';
