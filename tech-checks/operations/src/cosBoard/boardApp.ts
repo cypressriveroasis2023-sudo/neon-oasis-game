@@ -859,6 +859,7 @@ style.textContent += `
 .diag .donebox b{display:block;font-size:12px;color:var(--tx2);margin-bottom:3px}
 .diag .donebox ul{margin:0;padding-left:18px}
 .diag .donebox li{font-size:13.5px;line-height:1.45;color:var(--tx)}
+.diag .donebox .mw{margin-top:8px;display:grid;gap:6px;justify-items:start}.diag .donebox .mwline{margin:6px 0 0;font-size:13px;color:var(--tx2)}.diag .donebox .mwline.bad{color:#ffc9a8}.diag .donebox .mwline.good{color:#bfeacb}.diag .donebox .mwgo{font-size:14px}
 .diag .donebox li.d-open{color:#ffe2a8}.diag .donebox li.d-done{color:#bfeacb}.diag .donebox li.d-none{color:var(--tx2)}.diag .donebox li.d-warn{color:#ffc9a8}
 .diag .apbox{margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(237,194,123,.07);border:1px solid rgba(237,194,123,.32)}
 .diag .apbox>b{display:block;font-size:13px;color:#f3d79f;margin-bottom:4px}
@@ -2207,11 +2208,32 @@ function diagBox(v, todo){ const d=diagnose(v);
   const st = todo ? todo.filter(t=>t && !/^Nothing to do\b/.test(t)) : [];
   const done=doneFor(v);
   return h("div",{class:"box diag"},h("h3",{text:"What's going on"}),h("p",{class:"cause",text:d.cause}),
-    done.length ? h("div",{class:"donebox"},h("b",{text:"Done so far"}),h("ul",null,done.map(x=>h("li",{class:"d-"+x.tone,text:x.text})))) : null,
+    done.length ? h("div",{class:"donebox"},h("b",{text:"Done so far"}),h("ul",null,done.map(x=>h("li",{class:"d-"+x.tone,text:x.text}))),mailWatchLine()) : null,
     approvalBox(v),
     st.length ? h("div",{class:"todo"},h("b",{text:"What to do"}),h("ol",{class:"steps"},st.map(t=>h("li",{text:t})))) : null,
     h("div",{class:"chk"}, d.ck.flatMap(c=>[h("span",{class:"dot "+c.s}), h("div",null,h("b",{text:c.k}),h("span",{text:(WORD[c.s] ? WORD[c.s]+" · " : "")+c.t}),
       c.review && v.place==="field" && (!c.review.item || c.review.item.placement==="FIELD") ? routerReviewButton(c.review,true) : null)]))); }
+/* Emails sent from Gmail (James, 31 Dec 2026: "this unit doesn't have an email that I sent ... and the follow up I did after").
+   One status read per board; the Owner connects a mailbox read-only once and COS finds those emails by itself. */
+const MW={st:undefined,busy:false,msg:"",asked:false};
+async function mwLoad(){ if(!hooks?.mailWatch) return; MW.asked=true; try{ MW.st=await hooks.mailWatch.status(); }catch(_){ MW.st=null; } if(S.openId) drawPanel(); }
+function mailWatchLine(){
+  if(!hooks?.mailWatch) return null;
+  if(!MW.asked){ mwLoad(); return null; }
+  const st=MW.st; if(!st) return null;
+  const say=(t,c)=>h("p",{class:"mwline "+(c||""),role:"status",text:t});
+  if(st.connected && st.lastError) return h("div",{class:"mw"},say("Gmail emails stopped showing: "+st.lastError,"bad"),st.canConnect && st.google ? mwButton(st,"Connect Gmail again") : null);
+  if(st.connected) return MW.msg ? say(MW.msg,"good") : null;
+  if(!st.canConnect || !st.google) return say("Emails sent from Gmail do not show here yet. The Owner can connect Gmail on this card.");
+  return h("div",{class:"mw"},say(MW.msg || "Emails you or IT send from Gmail do not show here yet. Connect Gmail once (read only) and COS adds them, and the customer's replies, by itself.",MW.msg ? "bad" : ""),mwButton(st,"Connect Gmail (read only)"));
+}
+function mwButton(st,label){
+  return h("button",{class:"lk mwgo",type:"button",disabled:MW.busy,onclick:async()=>{
+    MW.busy=true; MW.msg=""; drawPanel();
+    try{ const who=await hooks.mailWatch.connect(st.google); MW.msg="Connected "+who+". Emails from the last 3 weeks show here within a minute, then every 15 minutes."; await mwLoad(); setTimeout(()=>loadDown(),20000); }
+    catch(e){ MW.msg=e?.message||"Gmail was not connected."; }
+    MW.busy=false; drawPanel(); }},MW.busy ? "Connecting…" : label);
+}
 function camsBox(v){
   if(v.mhOnly) return null;
   const list = S.dev && S.dev[v.k];

@@ -64,15 +64,25 @@ export function unitDone({actions, restarts = [], pid, unit, since = 0, now = Da
     if (ok) out.push({k: "approved", tone: "done", wo: t.number, id: ok.id,
       text: "Customer approved WO #" + t.number + " · " + ok.contact + " · " + shortDay(ok.on) + " " + (HOW_WORD[ok.how] || "") + (ok.by ? " · recorded by " + ok.by : "")});
   }
-  const mails = actions.emails.filter(mine).sort((a, b) => b.at - a.at);
+  const mails = actions.emails.filter(mine).sort((a, b) => a.at - b.at);
   const recent = mails.filter(e => now - e.at <= 14 * DAY);
-  if (recent.length) {
-    const e = recent[0];
-    const what = e.kind === "alert_email" ? "Offline notice sent" : "Customer emailed";
-    const extra = [e.by ? "by " + e.by : "", recent.length > 1 ? recent.length + " emails in 14 days" : "",
-      since && e.at < since - 60000 ? "before this outage" : ""].filter(Boolean);
-    out.push({k: "email", tone: since && e.at < since - 60000 ? "info" : "done", text: what + " " + fmt(e.at) + (extra.length ? " · " + extra.join(" · ") : "")});
+  // Our emails (from the card, the Alerts tab, or seen in the connected mailbox: James, 31 Dec 2026), oldest first,
+  // then the customer's answers. An email before this outage is marked so.
+  const old = (e: ActEmail) => !!since && e.at < since - 60000;
+  const sent = recent.filter(e => !/^gmail_(reply|auto)$/.test(e.kind));
+  let first = true;
+  const shown = sent.length > 4 ? [sent[0], ...sent.slice(-3)] : sent;
+  for (const e of shown) {
+    const what = e.kind === "alert_email" ? "Offline notice sent" : first ? "Customer emailed" : "Follow-up sent";
+    const extra = [e.by ? "by " + e.by : "", e.kind.startsWith("gmail_") ? "from Gmail" : "", old(e) ? "before this outage" : ""].filter(Boolean);
+    out.push({k: first ? "email" : "email-more", tone: old(e) ? "info" : "done", text: what + " " + fmt(e.at) + (extra.length ? " · " + extra.join(" · ") : "")});
+    first = false;
   }
+  if (sent.length > 4) out.push({k: "email-count", tone: "info", text: sent.length + " emails to the customer in 14 days"});
+  const answers = recent.filter(e => /^gmail_(reply|auto)$/.test(e.kind) && !old(e));
+  const reply = answers.filter(e => e.kind === "gmail_reply").pop(), auto = answers.filter(e => e.kind === "gmail_auto").pop();
+  if (reply) out.push({k: "reply", tone: "warn", text: "Customer replied " + fmt(reply.at) + (reply.by ? " (" + reply.by + ")" : "") + " · read it in Gmail"});
+  else if (auto) out.push({k: "auto-reply", tone: "info", text: "Only an automatic reply so far " + fmt(auto.at) + (auto.by ? " (" + auto.by + ")" : "") + " · nobody has answered"});
   const r = (restarts || []).filter(x => x && x.sent && k && squashUnit(x.unit) === k).sort((a, b) => b.at - a.at)[0];
   if (r) {
     const what = r.kind === "router" ? "Router" : r.kind === "recorder" ? "Recorder" : "Camera";
