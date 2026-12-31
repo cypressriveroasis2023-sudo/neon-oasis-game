@@ -57,4 +57,5 @@ test('production UI switch is source-level OFF; wrapper uses existing parent Aut
  assert.match(panel,/disabled=\{!PO_TRACKER_PREFLIGHT_COMMISSIONED\|\|busy\}/);
  assert.doesNotMatch(panel,/decideDeskPo|saveDeskJob|po_decide|navigator\.clipboard/);
  assert.match(desk,/<PoTrackerPreflightPanel owner=\{owner\}\/>/);
+ assert.match(desk,/PO_TRACKER_PREFLIGHT_COMMISSIONED \? <button[^>]*disabled[^>]*>Approve — held/);
 });
