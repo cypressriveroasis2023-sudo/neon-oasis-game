@@ -60,8 +60,8 @@ test('the handoff, returns and truck screens carry COS icons, never an emoji', a
   }
 });
 
-test('the main button is COS blue with white words in all three tools, and red is never a filled button', async () => {
-  const blue = 'linear-gradient(180deg,#4d86e8 0%,#2a5fc4 55%,#173f8f 100%)';
+test('the main button is COS gold with dark words in all three tools, and red is never a filled button', async () => {
+  const blue = 'linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%)'; // the new COS gold (James, 31 Dec 2026)
   const [desk, returns, truck] = await Promise.all([read('transfers/desk.css'), read('ticketfree-returns/style.css'), read('truck-moves/style.css')]);
   assert.ok(desk.includes('.tc-transfer .tc-guide-next{background:' + blue));
   assert.ok(returns.includes('.cos-ticketfree-dialog .cos-ticketfree-primary,.cos-ticketfree-dialog .cos-simple-receive{background:' + blue));

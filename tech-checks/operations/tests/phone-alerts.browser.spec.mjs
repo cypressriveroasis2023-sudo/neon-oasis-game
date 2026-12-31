@@ -32,7 +32,7 @@ test('Service: Phone alerts says what comes and when, and saves only a real cell
  await expect(text).toContainText('Texts go to your number ending 0142.');
  expect((await f.db.query('select phone from app_private.techcheck_tech_phones where user_id=$1',[SERVICE])).rows).toEqual([{phone:'+18325550142'}]);
  // the main button is COS blue, never filled red
- expect(await text.getByRole('button',{name:'Save my number'}).evaluate(e=>getComputedStyle(e).backgroundImage)).toContain('77, 134, 232');
+ expect(await text.getByRole('button',{name:'Save my number'}).evaluate(e=>getComputedStyle(e).backgroundImage)).toContain('246, 220, 132');
  await text.getByRole('button',{name:'Stop texts'}).click();
  await expect(text).toContainText('No number saved yet.');
  expect((await f.db.query('select count(*)::int c from app_private.techcheck_tech_phones')).rows[0].c).toBe(0);
