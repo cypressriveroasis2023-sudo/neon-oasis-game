@@ -3,7 +3,6 @@ export const EXPECTED_YEAR=2027;
 export const EXPECTED_ACCOUNT='cos-unit-tracker@causal-jigsaw-511211-k9.iam.gserviceaccount.com';
 export const OLD_HEADERS=['DATE','INITIAL','PO#','VENDOR','INV#','QTY','PRODUCT DESCRIPTION','AMOUNT$','PYMT TYPE','MIKE APPROVED?','# RECEIVED','PACKING SLIP','INVOICE RCVD','PO CREATED'];
 export const NEW_HEADERS=[...OLD_HEADERS,'ESTIMATED CEILING $','ISSUANCE STATUS'];
-const ACCT=[4,7,9,10,11,12,13];
 const norm=s=>typeof s==='string'?s.trim().replace(/ +/g,' ').toUpperCase():'';
 const cellText=c=>c?.userEnteredValue?.stringValue??c?.formattedValue??'';
 const occupied=c=>c?.userEnteredValue&&Object.keys(c.userEnteredValue).length>0;
@@ -81,11 +80,13 @@ function summary(meta,grid,counter,workbook,ownerEditor){
  const targetHeader=nextFact?.headerOK===true;
  const currentProtected=!!next&&protectedLayout(next,ownerEditor);
  const candidate=Number.isSafeInteger(maxIssued)?maxIssued+1:null;
+ const legacyDuplicateCount=duplicates.filter(([n,rows])=>Number.isSafeInteger(maxIssued)&&n<=maxIssued&&rows.every(r=>r.tab!=='01.2027')).length;
+ const forwardDuplicateCount=duplicates.length-legacyDuplicateCount;
  const readyLayout=!!next&&oldHeader&&targetHeader&&currentProtected&&duplicates.length===0&&invalid===0&&usedWithoutNumber===0;
  return {state:'read_verified',accountMatch:true,workbookMatch:true,targetYear:EXPECTED_YEAR,targetTabExists:!!next,
    currentProtected,oldHeader,targetHeader,readOnly:true,counter:counterValid?counter:null,
    highestObservedIssued:maxIssued,candidateIfReconciled:candidate,
-   counterMatchesCandidate:counterValid&&counter===candidate,duplicateCount:duplicates.length,
+   counterMatchesCandidate:counterValid&&counter===candidate,duplicateCount:duplicates.length,legacyDuplicateCount,forwardDuplicateCount,
    duplicateNumbers:duplicates.slice(0,10).map(([number,rows])=>({number,rows:rows.map(r=>({tab:r.tab,row:r.row,used:r.used}))})),
    invalidNumberCount:invalid,usedWithoutNumberCount:usedWithoutNumber,blankNumberedCount:blankNumbered,
    tabs:facts,layoutEligibleForFurtherReview:readyLayout,canIssue:false};
