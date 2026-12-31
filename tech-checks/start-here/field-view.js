@@ -2,7 +2,8 @@
 // onsite so they dont guess"; "i would like them to be able to populate the latest pics also").
 // James chose pictures only, no shelf, and that Service opens on Tech Check with a Tech Check / COS switch on top.
 // COS for Service is Unit pictures, through the edge function cos-field-view on the tech's own sign-in: find a unit,
-// see each camera's last picture and how old it is, and Get new pictures (one camera at a time).
+// see each camera's last picture and how old it is, and Get new pictures (one camera at a time). Snipers and CAM Vs too
+// (James, 31 Dec 2026: "yes"); theirs can be the last Watchful alarm picture, and the card says so.
 // Nothing here changes a camera or a unit. No address, port or password is shown.
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-field-view';
@@ -74,6 +75,7 @@ export async function openUnitPictures({context, sheet, into}) {
     } else frame.append(node('span', 'No picture yet', 'sh-fv-none'));
     const cap = node('figcaption'); const old = !c.takenAt || Date.now() - Date.parse(c.takenAt) > 3 * 3600e3;
     cap.append(node('strong', c.camera), node('span', age(c.takenAt), old ? 'sh-fv-old' : 'sh-fv-new'));
+    if (c.note) cap.append(node('small', c.note, 'sh-fv-note'));
     if (c.why) cap.append(node('small', c.why, 'sh-shelf-low'));
     card.append(frame, cap); return card;
   }
@@ -81,6 +83,7 @@ export async function openUnitPictures({context, sheet, into}) {
     const head = node('div', '', 'sh-fv-head');
     head.append(node('h3', v.unit), node('p', [v.customer, v.placement === 'SHOP' ? 'In the shop' : v.placement === 'FIELD' ? 'In the field' : ''].filter(Boolean).join(' \u00b7 '), 'sh-note'));
     const grid = node('div', '', 'sh-fv-grid'); grid.append(...(v.cameras || []).map(camCard));
+    if (!(v.cameras || []).length) grid.append(node('p', 'No picture yet. Tap Get new pictures.', 'sh-note'));
     const go = press('Get new pictures', () => void fresh(v.unit, go));
     go.setAttribute('aria-label', 'Get new pictures of ' + v.unit);
     body.replaceChildren(press('\u2039 Find another unit', () => void search(), 'sh-fv-alt'), head, go, say, grid);

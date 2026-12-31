@@ -30,8 +30,28 @@ export function unitList(rows: WallRow[]) {
 export function plainError(e: string | null | undefined): string {
   const t = String(e ?? '').toLowerCase();
   if (!t) return '';
-  if (/password|401|403|refused cos/.test(t)) return 'The camera turned COS\u2019s login away. Tell IT.';
+  if (/password|401|403|refused cos|login/.test(t)) return 'The camera turned COS\u2019s login away. Tell IT.';
   if (/did not answer|timed out|timeout|no route|unreachable|refused/.test(t)) return 'The camera did not answer. Check its power and the router.';
   if (/stopped sending|no video|no picture/.test(t)) return 'The camera answers but sends no video. Restart it, or tell IT.';
   return 'No picture came back.';
+}
+
+// Snipers and CAM Vs (James, 31 Dec 2026: "yes" to adding them). One COS record per unit; each camera behind its own router
+// port, pictured by cos-camera-wall (avigilon.ts), or the last Watchful alarm picture when there is no direct one in 3 hours.
+export type AvUnit = {camera_device_id: number; unit_key: string; placement: string | null; customer: string | null};
+export type AvPic = {device: number; unit: string; port: number; camera: string; at: string; url: string | null; skip: string | null; src?: 'direct' | 'watchful'};
+/** Search list lines for Snipers / CAM Vs: cameras = pictures COS keeps for the unit (at least 1). */
+export function avigUnitList(units: AvUnit[], pics: AvPic[]) {
+  return units.map(u => {
+    const mine = pics.filter(p => p.device === u.camera_device_id);
+    const newest = mine.reduce<string | null>((a, p) => !a || p.at > a ? p.at : a, null);
+    return {unit: u.unit_key, customer: u.customer ?? '', placement: u.placement ?? '', cameras: Math.max(1, mine.length), newest};
+  });
+}
+/** One unit's Sniper / CAM V cameras as the screen draws them. Never an address or port. */
+export function avigCameras(unit: AvUnit, pics: AvPic[]) {
+  return pics.filter(p => p.device === unit.camera_device_id).sort((a, b) => a.camera.localeCompare(b.camera, 'en', {numeric: true}))
+    .map((p, i) => ({id: p.device + '-' + (i + 1), camera: unit.unit_key + ' ' + p.camera, takenAt: p.at || null, triedAt: null, ok: !!p.url,
+      why: p.skip === 'refused the login' ? plainError('login') : '', note: p.src === 'watchful' ? 'Last alarm picture from Watchful' : '',
+      thumb: p.url, video: null, src: p.src ?? 'direct'}));
 }
