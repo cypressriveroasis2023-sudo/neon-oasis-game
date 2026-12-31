@@ -79,3 +79,9 @@ html:not([data-theme='light']) #root#root .operations-shell .ord .tbd-chip[aria-
 .tech-text-card .tech-text-people{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .tech-text-card .tech-text-people button{min-height:44px}
 .tech-text-card .tech-text-people small{opacity:.75;font-weight:400}
+
+.tech-text-card .tech-owner-enrollment{margin-top:16px;padding-top:12px;border-top:1px solid var(--cos-border,#2b405f);display:grid;gap:9px}
+.tech-text-card .tech-owner-enrollment h4,.tech-text-card .tech-owner-enrollment p{margin:0}
+.tech-text-card .tech-owner-enrollment label{display:grid;gap:5px;max-width:360px}
+.tech-text-card .tech-owner-enrollment button{justify-self:start;min-height:44px}
+.tech-text-card .tech-owner-enrollment [role=group]{display:flex;flex-wrap:wrap;gap:9px;align-items:center}

@@ -30,8 +30,9 @@ async function mount(page,{role='owner',over={},sendStatus=200,expectRegion=true
     }
     if(url.pathname.endsWith('/functions/v1/cos-tech-text')){
       const b=request.postDataJSON();state.techText=(state.techText||[]).concat([b]);
-      if(b.action==='people')return route.fulfill({headers,json:{ok:true,me:'Synthetic Owner',people:[{id:'22222222-2222-4222-8222-222222222222',name:'Victor Fixture',role:'it',last4:'0237'},{id:'33333333-3333-4333-8333-333333333333',name:'Josh Fixture',role:'service',last4:'7781'}],recent:[]}});
-      return route.fulfill({headers,json:{ok:true,results:b.to.map(()=>({name:'Victor Fixture',sent:true}))}});
+      if(b.action==='people')return route.fulfill({headers,json:{ok:true,me:'Synthetic Owner',ownerText:!!over.ownerText,ownersNeedingPhone:over.ownerText&&!state.ownerEnrolled?[{id:'44444444-4444-4444-8444-444444444444',name:'Other Owner Fixture'}]:[],people:[{id:'22222222-2222-4222-8222-222222222222',name:'Victor Fixture',role:'it',last4:'0237'},{id:'33333333-3333-4333-8333-333333333333',name:'Josh Fixture',role:'service',last4:'7781'},...(over.ownerText&&state.ownerEnrolled?[{id:'44444444-4444-4444-8444-444444444444',name:'Other Owner Fixture',role:'owner',last4:'0119'}]:[])],recent:[]}});
+      if(b.action==='enroll_owner'){state.ownerEnrolled=true;return route.fulfill({headers,json:{ok:true,saved:true,last4:b.phone.slice(-4)}});}
+      return route.fulfill({headers,json:{ok:true,results:b.to.map(id=>({name:id==='33333333-3333-4333-8333-333333333333'?'Josh Fixture':id==='44444444-4444-4444-8444-444444444444'?'Other Owner Fixture':'Victor Fixture',sent:true}))}});
     }
     if(url.pathname.endsWith('/functions/v1/cos-text-blast')){
       const b=request.postDataJSON();state.calls.push(b);
@@ -406,5 +407,68 @@ test('Text customers lists the techs COS can text and opens the Text a tech shee
  await expect(sheet).toContainText('Texted Victor Fixture.');
  expect(state.techText.filter(c=>c.action==='send')).toEqual([{action:'send',to:['22222222-2222-4222-8222-222222222222'],text:'Please call the office when you can.'}]);
  await fits(app);
+ expect(state.errors).toEqual([]);
+});
+
+
+test('direct tech texts accept longer ticket follow-ups without clipping; segment and character limits stop oversized sends', async ({page})=>{
+  const {app,state}=await mount(page);
+  const card=app.getByRole('region',{name:'Text your techs'});
+  await card.getByRole('button',{name:/^Text Josh Fixture/}).click();
+  const sheet=app.getByRole('dialog',{name:'Text a tech'});
+  const field=sheet.getByLabel('Message',{exact:true}), send=sheet.getByRole('button',{name:'Send text'});
+  await expect(sheet.locator('.ttx-person[aria-pressed=true]')).toContainText('Josh Fixture');
+  const long='Please upload photos and confirm completed service notes.\n'.repeat(21).trim();
+  expect(long.length).toBeGreaterThan(1000);
+  await field.fill(long);
+  await expect(field).toHaveValue(long);
+  await expect(sheet.locator('.ttx-count')).toContainText('of 1500 characters');
+  await expect(sheet.locator('.ttx-count')).toContainText('of 10 estimated SMS segments');
+  await expect(send).toBeEnabled();
+  const oversized='x'.repeat(1510);
+  await field.fill(oversized);
+  await expect(field).toHaveValue(oversized);
+  await expect(send).toBeDisabled();
+  await expect(sheet.locator('.ttx-count')).toContainText('Keep the complete text to 1500 characters');
+  await field.fill('🙂'.repeat(320));
+  await expect(field).toHaveValue('🙂'.repeat(320));
+  await expect(send).toBeDisabled();
+  await expect(sheet.locator('.ttx-count')).toContainText('more than 10 SMS segments');
+  expect(state.techText.filter(c=>c.action==='send')).toEqual([]);
+  await field.fill(long);
+  await expect(send).toBeEnabled();
+  await send.click();
+  await expect(sheet).toContainText('Texted Josh Fixture.');
+  expect(state.techText.filter(c=>c.action==='send')).toEqual([{action:'send',to:['33333333-3333-4333-8333-333333333333'],text:long}]);
+  expect(state.staff.filter(c=>c.action==='send')).toEqual([]);
+  expect(state.calls.filter(c=>c.action==='send')).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+
+test('Owner can enroll another eligible Owner without sending, then explicitly text that exact recipient',async({page})=>{
+ const {app,state}=await mount(page,{over:{ownerText:true}});
+ const card=app.getByRole('region',{name:'Text your techs'});
+ await expect(card.getByRole('heading',{name:'Text your techs and Owners'})).toBeVisible();
+ await expect(card.getByRole('button',{name:/^Text Other Owner Fixture/})).toHaveCount(0);
+ await card.getByLabel('Owner to enroll').selectOption('44444444-4444-4444-8444-444444444444');
+ await card.getByLabel('Confirmed cell number').fill('(212) 555-0119');
+ await card.getByRole('button',{name:'Review enrollment'}).click();
+ await expect(card.getByRole('group',{name:'Review Owner enrollment'})).toContainText('ending 0119 for Other Owner Fixture');
+ expect(state.techText.filter(c=>c.action==='enroll_owner')).toEqual([]);
+ await card.getByRole('button',{name:'Confirm save number'}).click();
+ await expect(card.getByRole('status')).toContainText('No text was sent.');
+ expect(state.techText.filter(c=>c.action==='enroll_owner')).toEqual([{action:'enroll_owner',to:'44444444-4444-4444-8444-444444444444',phone:'+12125550119'}]);
+ expect(state.techText.filter(c=>c.action==='send')).toEqual([]);
+ await card.getByRole('button',{name:/^Text Other Owner Fixture/}).click();
+ const sheet=app.getByRole('dialog',{name:'Text an Owner'});
+ await expect(sheet.locator('.ttx-person[aria-pressed=true]')).toContainText('Other Owner Fixture');
+ await expect(sheet.locator('.ttx-person[aria-pressed=true]')).toContainText('Owner · ends 0119');
+ await sheet.getByLabel('Message',{exact:true}).fill('Welcome to COS. This is a synthetic test.');
+ await sheet.getByRole('button',{name:'Send text'}).click();
+ await expect(sheet).toContainText('Texted Other Owner Fixture.');
+ expect(state.techText.filter(c=>c.action==='send')).toEqual([{action:'send',to:['44444444-4444-4444-8444-444444444444'],text:'Welcome to COS. This is a synthetic test.'}]);
+ expect(state.staff.filter(c=>c.action==='send')).toEqual([]);
+ expect(state.calls.filter(c=>c.action==='send')).toEqual([]);
  expect(state.errors).toEqual([]);
 });
