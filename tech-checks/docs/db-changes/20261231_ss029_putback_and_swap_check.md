@@ -20,9 +20,12 @@ swapped out and the schedule it was before on the old one should be updated to t
   now has elsewhere (`moved_away`), camera units mHelp has at a listed site's customer that are not on the list
   (`not_on_list`), one-out / one-in at a site (`swap`), listed units not in the mHelp field list (`not_in_mhelp`).
   Migration `holiday_swap_check_v1` applied 17:20 UTC.
-- A v1b (Sniper 2-/4-, Recon II, Spotter / Solar Spotter hybrids, no "Cameras OnSite" as a site customer, a `choice`
-  column) was NOT applied: the database asked for confirmation of its DROP and nobody answered. v1 gives false
-  alarms on those names until v1b goes in.
+- v1b applied 17:27 UTC on James's "yes" (migration `holiday_swap_check_v1b`: Sniper 2-/4-, Spotter / Solar Spotter
+  hybrids, no "Cameras OnSite" as a site customer, a `choice` column), then `holiday_swap_check_v1c_recon_key`
+  (Recon II names: Postgres word boundary is `\y`, not `\b`). Live read 31 Dec: nothing on any site closed for New
+  Year; real finds elsewhere (Heritage HELIOS 020 -> Helios 012, Bristol Friendswood Spotter 189 / 247 not on the
+  list, Inteplast Spotter 202). Known limit: a name that exists twice in mHelp (SS023.1 vs Solar Spotter 023 at
+  another customer) can pair wrongly; it reports, it changes nothing.
 - Why a new unit already gets the right "before" schedule: the camera writers restore to the SITE's saved Watchful
   schedule (`holiday_watchful_schedules`), not the old camera's own plan, so a unit on the right site list goes back
   to the site's normal hours. The check keeps the site lists in step with mHelp.
