@@ -92,3 +92,15 @@ export async function wepCertCheck(unit: string, fetcher: typeof fetch = fetch, 
     return {ok: true, health: text(j.health, 40)};
   } catch { return failed('The recorder could not be checked. Check your connection and try again.'); }
 }
+
+/* What COS's scheduled recorder check last found for each set-up recorder (James, 31 Dec 2026: "yes"). Read only, Owner and IT;
+   no recorder is reached by this read. A failed read is an empty list, never "not verified". */
+export type WepHealth = {unit: string; at: string; ok: boolean; total: number; up: number; recording: number; recorder: string | null; error: string | null};
+export async function wepHealth(fetcher: typeof fetch = fetch, token?: string | null): Promise<WepHealth[]> {
+  try {
+    const r = await post({}, fetcher, token, 'wep_health'); if (!r || r.status !== 200) return [];
+    const j: any = await r.json().catch(() => null);
+    return Array.isArray(j?.units) ? j.units.slice(0, 200).map((u: any) => ({unit: text(u?.unit, 40), at: text(u?.at, 40), ok: u?.ok === true,
+      total: Number(u?.total) || 0, up: Number(u?.up) || 0, recording: Number(u?.recording) || 0, recorder: text(u?.recorder, 20) || null, error: text(u?.error, 200) || null})) : [];
+  } catch { return []; }
+}
