@@ -176,3 +176,25 @@ native profile-to-recipient binding plus STOP/identity checks; no arbitrary phon
 Latest actual local Node run: **24/24** fixture tests (11 policy, 5 tracker publication, 5 read-only preflight, 3 private QR).
 DB PGlite fixture is in the existing Operations suite but real database/multi-session contention and Deno/external integrations remain
 unverified. Hosted checks must pass on the latest head. Keep this PR draft; no merge, deployment, grant, production number or SMS.
+
+
+## Native Owner UI rehearsal
+Existing More > Jobs and POs > PO requests now includes an Owner-only "Verify PO Tracker" read-only card in this draft.
+`operations/src/poTrackerPreflight.ts` deliberately uses source-level `PO_TRACKER_PREFLIGHT_COMMISSIONED=false`.
+The flag cannot be toggled by URL, browser storage, API request or staff. The button is visibly disabled and no session or network
+call happens until the separately reviewed read-only backend is commissioned and a deliberate frontend release enables it.
+It uses the established same-origin current-session parent access-token bridge, never browser credential extraction.
+`poTrackerPreflightTransport.ts` only invokes the fixed Tech Check PO preflight address with POST empty JSON and current bearer;
+explicitly projects minimal booleans and counter/duplicate counts, rejects malformed or canIssue=true payloads, ignores raw data,
+handles denial and unavailable server, aborts stale reads. The panel clears on unmount and performs no writes.
+When the future read-only flag is deliberately enabled, existing legacy Approve is visibly disabled pending allocator cutover;
+Decline remains available. Default-off leaves existing UI actions unchanged. This is a UI guard, not permission to change backend;
+legacy backend allocation path must be separately shut off before new allocator enablement.
+
+Commissioning sequence: after read-only deployment and source/ACL review, approve a separate frontend-only release changing
+the one read-only flag to true. Verify authenticated Owner card and exact POST, read-only facts and visible NOT LIVE/Approve held;
+IT/Service/no-token rejection and no request until a deliberate button click. Never turn on the allocator, tracker writer or SMS.
+Use existing COS navigation and normal user session; do not extract tokens through browser tooling.
+Five additional local Node unit/source tests passed (now 29 policy/transport fixtures total), and a Playwright browser fixture
+asserting disabled default Owner action/no network/no PO writes is committed to the existing Work Desk browser suite.
+Actual built browser test, TypeScript/Deno checks, real native readback and hosted checks remain pending on latest head.
