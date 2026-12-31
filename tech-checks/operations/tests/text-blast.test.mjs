@@ -62,8 +62,10 @@ test('a send is summed up in plain words', () => {
   assert.equal(stateWords('anything else'), 'Not sent');
 });
 
-test('Text customers is a More tool with its own address, last in the list', () => {
-  assert.equal(approvedToolGroups[0].items.at(-1), 'Text customers');
+test('Text customers is a More tool with its own address, right after New install', () => {
+  // COS Health (31 Dec 2026) now follows it, so it is no longer the last tile.
+  const items = approvedToolGroups[0].items;
+  assert.equal(items.indexOf('Text customers'), items.indexOf('New install') + 1);
   assert.ok(hiddenWorkspaces.includes('Text customers'));
   const hash = workspaceHash({workspace: 'Text customers', jobId: '', detail: false});
   assert.equal(hash, '#text-customers');

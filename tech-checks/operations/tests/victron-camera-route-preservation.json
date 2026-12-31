@@ -4,8 +4,8 @@
   "files": [
     {
       "path": "App.tsx",
-      "baselineBlob": "a8ec1d1fa5711cb6e27c62f161bb5661f5a80bc7",
-      "candidateBlob": "bdaee687f3e7c831786c562afd74bb0482bf39f4",
+      "baselineBlob": "3ff65df141a31f237e74f5770906428b4ac9b023",
+      "candidateBlob": "83e60915c7467928e0f1458b0e973d016c0d59a3",
       "replacements": [
         {
           "from": "        :(active==='Fleet Dashboard'||active==='Camera Health'&&(!route.diagnostics||dailyOnly))?<ViewErrorBoundary key={active} fallback={(retry, reference) => <FleetDisplayRecovery retry={retry} reference={reference} session={session!}/>}><FleetDashboard session={session!} navigate={navigate} openMhelpConnection={guardCurrent(()=>{navigate('Unit Tracker');setTrackerConnectionOpen(true);})} initialView={active==='Camera Health'?'fleet':'map'} entryRevision={fleetEntryRevision} openAdvancedDiagnostics={!fleetOnly&&!dailyOnly?guardCurrent(()=>setRouteLocation({workspace:'Camera Health',jobId:'',detail:false,diagnostics:true,...(route.unitId?{unitId:route.unitId}:{})})):undefined} createTicket={undefined} initialUnitId={route.unitId} initialUnitLabel={route.unitLabel} onSelectUnit={guardCurrent(unitId=>setRouteLocation({workspace:active==='Camera Health'?'Camera Health':'Fleet Dashboard',jobId:'',detail:false,...(unitId?{unitId}:{})},true,history.state))} show={show} openUnitHealth={openUnitHealth} historyReadEnabled={can(session,'equipment.history')} locationWritesEnabled={!fleetOnly&&!dailyOnly&&session?.features?.fieldLocationVerification===true} ownerManagementEnabled={!fleetOnly&&!dailyOnly} ownerCensusEnabled={!fleetOnly&&!dailyOnly&&ownerCensusSessionAllowed(session)} registerEquipment={guardCurrent(name=>{setRegisterUnitName(name);navigate('Equipment');})}/></ViewErrorBoundary>\n",
@@ -48,8 +48,8 @@
     },
     {
       "path": "workspaceNavigation.ts",
-      "baselineBlob": "e47b6d1c02a4f6b080c4272e6e7bb9efc54df305",
-      "candidateBlob": "323787bd7e91c8320cf604a8bdb94895433e35d1",
+      "baselineBlob": "bee78bcf2509e882ad8b8f93d418b35a333f88ea",
+      "candidateBlob": "13f5ff645d8b29c9d06dffc74a0aeddfbf0267ae",
       "replacements": [
         {
           "from": "  const installationContext = workspace==='Victron VRM'&&!params.get('job')&&Number.isSafeInteger(installationId)?{installationId}:{};\n",
