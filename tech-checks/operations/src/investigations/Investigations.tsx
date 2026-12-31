@@ -81,7 +81,7 @@ function Findings({item}:{item:Investigation}){
     ['Confirmed',r.confirmed,'fact'],['Possible',r.possible,'lead'],['Unanswered',r.questions,'open']
   ].filter(([,value])=>!!value?.trim());
   return <section className="iv-card iv-findings">
-    <div className="iv-eyebrow">Private · Owner only</div>
+    <div className="iv-eyebrow">Private · Owner and IT</div>
     <h3>Vision findings</h3>
     <p className="iv-lead">{lead}</p>
     {!!sections.length && <div className="iv-sections">{sections.map(([label,value,tone])=>
@@ -441,7 +441,7 @@ export function Investigations({host,open}:{host:InvestigationHost;open:boolean}
         {selected ? <button className="iv-btn" disabled={busy} onClick={()=>select(past?selected:'')}>{past?'‹ Current case':'‹ All investigations'}</button>
           : <div className="iv-brand">
               <img src={new URL('./resources/company-logo-poster.webp',document.baseURI).href} alt="Cameras Onsite"/>
-              <div><div className="iv-eyebrow">Owner only</div><h2>Vision investigations</h2></div>
+              <div><div className="iv-eyebrow">Owner and IT</div><h2>Vision investigations</h2></div>
             </div>}
         <button className="iv-btn" disabled={busy} onClick={()=>{setError('');setRenew(t=>t+1);refresh();}}>Refresh cases</button>
       </div>
