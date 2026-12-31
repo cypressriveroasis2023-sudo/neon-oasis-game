@@ -49,6 +49,11 @@ const changes=[
     "await frame.getByRole('button',{name:'More',exact:true}).click();\n  await frame.getByRole('dialog',{name:'Operations navigation'}).getByRole('button',{name:'Overview',exact:true}).click();",
     "await openWorkspace(frame,'Today');",
     1
+  ],
+  [
+    "  await page.reload();\n  await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();",
+    "  await page.reload();\n  // 31 Dec 2026: with no bookmark the Owner opens on Home, the manager view (it was the Fleet board).\n  await expect(frame.getByRole('region',{name:'Home',exact:true})).toBeVisible();",
+    1
   ]
 ];
 function replace(source,from,to,count){
