@@ -77,3 +77,40 @@ Run fixture-only sandbox end-to-end (including fake tracker and fake SMS outbox)
 Review secure connection and actual write authorization separately, verify manual paths and no production-side trigger during testing.
 Enable only after James explicitly reviews the final readiness evidence and approves production, with a kill switch,
 expiry at end of Jan. 8 Central, and independent exception alerting. No enabled live schedule in this draft.
+
+
+## Later Owner decision and draft progress (same review only)
+James approved COS as the sole PO number allocator for Owner, Accounting and automatic tech material requests.
+Accounting can still enter actual costs, invoices and receipt detail, but must not assign numbers independently.
+Owner approved and the operations thread verified direct Editor sharing to the existing securely configured COS Google account
+for this workbook only; other grants unchanged. This permission readback does NOT prove the deployed service identity can read
+the workbook. The existing deployed reader/writer remains restricted to the equipment tracker. No credential was copied or rotated.
+Build a PO-specific read-only account preflight with the existing server token helper and fixed private workbook configuration;
+return only account-match, workbook-match, tabs/year, exact column/layout/protection and duplicate-number counts.
+Do not allow arbitrary browser-provided workbook IDs and do not return tokens or raw accounting rows.
+
+New isolated draft SQL `operations/db/draft-po-single-allocator-v2.sql` is deliberately not applied or registered for migration.
+It creates a default-off shared singleton allocator control, exact manual issuer ACL (Owner/Accounting),
+non-test staff eligibility, immutable server admission, unique tracker-row binding, single ledger reservation, historical budget,
+tracker publication claim and durable private SMS outbox. It replaces legacy direct approval only in a coordinated future cutover,
+guards cancellation and premature approved states, and does not expose reserved numbers in request status. The request becomes
+approved only after exact tracker issuance-field readback. Manual and auto use the same existing counter lock and ledger.
+Unknown external writes remain held; no claim expiration or silent reuse. It does not send texts or perform Sheets operations.
+No production data or permissions are seeded. Do not deploy this migration independently of authenticated UI/RPC transport.
+Accounting identities require a uniquely verified, scoped PO-only auth path and ACL; never grant Owner or Service permissions
+merely to get access to PO requests. Current general profile role enum has no Accounting role.
+
+New isolated `po-tracker-publisher.mjs` uses fixed reviewed current-year workbook configuration and injected server Google transport.
+It validates exact workbook/sheet/row identity, verifies blank/pre-numbered prior row, rejects unexpected formula/validation,
+requires a second identical protected issuance-cell read, writes only explicitly admitted protected cells and reads those fields back.
+The 2027 layout must be approved to distinguish estimated ceiling from actual invoice amount. Accounting-only columns are excluded from writes
+and receipt equality; no "actual cost" inferred from requested limit. If accounting rows already contain unrelated data, admission must hold.
+Columns for exact number, date, initials, vendor, quantity, description, estimated ceiling, payment type and issuance state are
+protected from all humans at issue time; Accounting separately owns actual expense/invoice/receipt detail. Protect layout and row moves too.
+Publisher rejects arbitrary workbook/range, missing reviewed layout, wrong year, nonvacant protected fields,
+and ambiguous outcomes; recovery never re-POSTs. Mock transport only; no real account access or write.
+
+Testing: actual local Node runner passed 11 policy tests and 5 fake Sheets publisher tests. Isolated PGlite SQL fixture test
+is included in the existing Operations suite; PGlite/real PostgreSQL is unavailable locally on the connected computers used for this task.
+No GitHub Actions run was observed on the checked draft head. The DB test remains unexecuted; real multi-session contention,
+legacy path/role and end-to-end UI/server adapter tests remain mandatory. No merge/publish/deploy to production.
