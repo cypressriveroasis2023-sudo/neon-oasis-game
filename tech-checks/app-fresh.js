@@ -2,7 +2,10 @@
 // never showed it). When someone comes back to the app after a minute or more away, this asks which version is published and, when
 // this page is older, loads it again. Never while something is open or half typed, and never twice for the
 // same version.
-const KEY = 'cos.fresh.at', AWAY = 60000;
+// James, 30 Dec 2026: "it refreshes the entire site sometimes and kicks me out of where i was". Coming back after a short break no
+// longer loads the page again by itself: a small bar offers the new version and the person picks when. Only a page left alone for
+// LONG (overnight, a long break) loads the new version by itself.
+const KEY = 'cos.fresh.at', OFFER = 'cos.fresh.offer', AWAY = 60000, LONG = 3 * 3600000;
 // Module scripts only: they stay in the page as they were loaded; icons and small helpers may be changed or taken out by it.
 const tags = html => [...html.matchAll(/<script\b[^>]*type="module"[^>]*\bsrc="(\.\/[^"]+\?v=[^"]+)"/g)].map(m => m[1]);
 /** Is a published file missing from what this page loaded? */
@@ -19,7 +22,22 @@ export function busy(doc) {
   return [...doc.querySelectorAll('iframe')].some(f => { try { return Boolean(f.contentDocument && (f.contentDocument.querySelector('dialog[open]') || typed(f.contentDocument))); } catch { return false; } });
 }
 const read = async path => { const r = await fetch(path, {cache: 'no-cache'}); if (!r.ok) throw new Error('not read'); return r.text(); };
-export async function check(reload = () => location.reload()) {
+function offer(version, reload) {
+  if (sessionStorage.getItem(OFFER) === version || document.getElementById('cosFreshBar')) return;
+  sessionStorage.setItem(OFFER, version);
+  const bar = document.createElement('div');
+  bar.id = 'cosFreshBar'; bar.setAttribute('role', 'status');
+  bar.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9500;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:10px 12px 10px 16px;border-radius:14px;background:#12284a;color:#fff;border:1px solid rgba(127,176,255,.45);box-shadow:0 10px 30px rgba(0,0,0,.45);font:600 14px/1.3 system-ui,sans-serif';
+  const words = document.createElement('span'); words.textContent = 'A new version of COS is ready.';
+  const go = document.createElement('button'); go.type = 'button'; go.textContent = 'Update now';
+  go.style.cssText = 'border:0;border-radius:10px;padding:8px 12px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer';
+  const later = document.createElement('button'); later.type = 'button'; later.textContent = 'Later'; later.setAttribute('aria-label', 'Update later');
+  later.style.cssText = 'border:0;background:none;color:#cfe0ff;font:600 14px system-ui,sans-serif;cursor:pointer;padding:8px 4px';
+  go.onclick = () => { sessionStorage.setItem(KEY, version); reload(); };
+  later.onclick = () => bar.remove();
+  bar.append(words, go, later); document.body.append(bar);
+}
+export async function check(reload = () => location.reload(), away = Infinity) {
   if (!navigator.onLine || window.self !== window.top || busy(document)) return;
   try {
     const loaded = [...document.querySelectorAll('script[src]')].map(n => n.getAttribute('src')), page = await read(new URL('./index.html', import.meta.url));
@@ -31,6 +49,7 @@ export async function check(reload = () => location.reload()) {
     }
     if (!old || document.visibilityState !== 'visible' || busy(document)) return;
     if (sessionStorage.getItem(KEY) === version) return;
+    if (away < LONG) { offer(version, reload); return; }
     sessionStorage.setItem(KEY, version); reload();
   } catch { /* no signal: the page stays as it is and is asked again next time */ }
 }
@@ -38,7 +57,7 @@ if (typeof document !== 'undefined') {
   let left = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { left = Date.now(); return; }
-    if (left && Date.now() - left >= AWAY) void check();
+    if (left && Date.now() - left >= AWAY) void check(undefined, Date.now() - left);
     left = 0;
   });
 }

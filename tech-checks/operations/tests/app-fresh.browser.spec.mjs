@@ -25,12 +25,27 @@ test('an old page loads the new version once; the newest page, no signal, and ha
   expect(await check()).toBe(0); // the same version is never loaded twice in a row
   now = 'evening'; expect(await check()).toBe(1);
 });
-test('it asks by itself when someone comes back after a minute away, not after a glance', async ({page}) => {
+// James, 30 Dec 2026: "it refreshes the entire site sometimes and kicks me out of where i was".
+test('back after a short break it offers the new version and never loads it by itself', async ({page}) => {
   await page.clock.install(); let loads = 0, now = 'morning'; await mount(page, () => now); now = 'shelf';
   await page.addScriptTag({type: 'module', url: '/tech-checks/app-fresh.js'}); page.on('load', () => { loads++; });
   const see = state => page.evaluate(s => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => s}); document.dispatchEvent(new Event('visibilitychange')); }, state);
   await see('hidden'); await page.clock.runFor(20000); await see('visible'); await page.waitForTimeout(300); expect(loads).toBe(0);
-  await see('hidden'); await page.clock.runFor(70000); await see('visible'); await expect.poll(() => loads).toBe(1);
+  await expect(page.locator('#cosFreshBar')).toHaveCount(0);
+  await see('hidden'); await page.clock.runFor(70000); await see('visible');
+  await expect(page.locator('#cosFreshBar')).toContainText('A new version of COS is ready');
+  await page.waitForTimeout(300); expect(loads).toBe(0);
+  await page.getByRole('button', {name: 'Update later'}).click(); await expect(page.locator('#cosFreshBar')).toHaveCount(0);
+  await see('hidden'); await page.clock.runFor(70000); await see('visible'); await page.waitForTimeout(300);
+  await expect(page.locator('#cosFreshBar')).toHaveCount(0); // Later is not asked again for the same version
+  now = 'evening'; await see('hidden'); await page.clock.runFor(70000); await see('visible');
+  await page.getByRole('button', {name: 'Update now'}).click(); await expect.poll(() => loads).toBe(1);
+});
+test('a page left alone for hours loads the new version by itself', async ({page}) => {
+  await page.clock.install(); let loads = 0, now = 'morning'; await mount(page, () => now); now = 'shelf';
+  await page.addScriptTag({type: 'module', url: '/tech-checks/app-fresh.js'}); page.on('load', () => { loads++; });
+  const see = state => page.evaluate(s => { Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => s}); document.dispatchEvent(new Event('visibilitychange')); }, state);
+  await see('hidden'); await page.clock.runFor(3 * 3600000 + 1000); await see('visible'); await expect.poll(() => loads).toBe(1);
 });
 test('the real page names its files the way this reads them', async () => {
   globalThis.document ??= undefined; const {older} = await import(file.href), page = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
