@@ -91,11 +91,31 @@ export default function CosTray({active, navigate, tracker, power, onVision, onS
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
   }, [open]);
-  // On a phone the tabs scroll sideways: keep the one you are on in sight.
-  useEffect(() => { strip.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'}); }, [active]);
+  // On a phone the tabs scroll sideways: keep the one you are on in sight. Only the strip is moved: scrollIntoView would also
+  // scroll the page, and any box on it that hides what does not fit, to line the tab up.
+  useEffect(() => {
+    const box = strip.current, tab = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !tab) return;
+    const b = box.getBoundingClientRect(), t = tab.getBoundingClientRect();
+    const first = box.firstElementChild as HTMLElement | null;
+    // On a desk Home stays put at the left of the strip, so a tab is only in sight to the right of it.
+    const left = first && first !== tab && getComputedStyle(first).position === 'sticky' ? first.getBoundingClientRect().right + 8 : b.left;
+    if (t.left < left) box.scrollLeft -= left - t.left; else if (t.right > b.right) box.scrollLeft += t.right - b.right;
+  }, [active]);
+  // The tray stays at the top of the window, so anything the page scrolls to must stop below it, not under it.
+  const bar = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = bar.current; if (!el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--cos-tray-h', Math.round(el.getBoundingClientRect().height) + 'px');
+    set();
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(set) : null;
+    watch?.observe(el);
+    return () => { watch?.disconnect(); root.style.removeProperty('--cos-tray-h'); };
+  }, []);
 
   return <>
-    <header className={'cos-tray' + (open ? ' cos-tray-open' : '')}>
+    <header className={'cos-tray' + (open ? ' cos-tray-open' : '')} ref={bar}>
       {/* The moving Cameras Onsite logo, under the class the phone and the desk each knew it by. */}
       <div className={(narrow ? 'company-mobile-brand' : 'company-brand') + ' cos-tray-brand'}><AnimatedEye full/></div>
       <nav className='cos-tray-tabs' aria-label='COS tray' ref={strip as never}>

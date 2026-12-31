@@ -137,7 +137,8 @@ test('leaving Tech Checks clears the scoped bookmark without hijacking another w
   await expect(frame.getByRole('region',{name:'Company overview',exact:true})).toBeVisible();
   await expect.poll(()=>new URL(page.url()).hash).toBe('');
   await page.reload();
-  await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
+  // 31 Dec 2026: with no bookmark the Owner opens on Home, the manager view (it was the Fleet board).
+  await expect(frame.getByRole('region',{name:'Home',exact:true})).toBeVisible();
   await expect(frame.getByRole('region',{name:'Tech Check workspaces',exact:true})).toHaveCount(0);
   await expect.poll(()=>new URL(page.url()).hash).toBe('');
 });

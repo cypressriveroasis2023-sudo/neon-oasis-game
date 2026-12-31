@@ -6,6 +6,8 @@ html{--crg-gold:#d4af37;--crg-gold-l:#f2d680;--crg-gold-d:#a88420;--crg-red:#e32
   --crg-hair:rgba(212,175,55,.30);--crg-card:linear-gradient(180deg,#171717,#0b0b0b);--crg-btn:linear-gradient(180deg,#f2d680 0%,#d4af37 55%,#a88420 100%)}
 
 /* ---- The tray takes the place of the side menu and the phone's bottom bar ---- */
+/* The tray stays at the top of the window: whatever the page scrolls to stops below it, not under it. */
+html[data-cos-tray]{scroll-padding-top:calc(var(--cos-tray-h,76px) + 10px)}
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell{display:block!important;grid-template-columns:none!important;padding:0!important;background:#000!important}
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.operations-sidebar:not(.operations-sidebar-open){display:none!important}
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.operations-bottom-nav{display:none!important}
