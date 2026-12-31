@@ -104,11 +104,11 @@
     }
     function full() {
       root.className = '';
-      later(() => { gl.className = gr.className = 'cs-glow flick'; }, 30);
-      later(() => { root.classList.add('lit'); gl.className = gr.className = 'cs-glow on'; }, 150);
-      later(() => root.classList.add('scan'), 180);
-      later(() => root.classList.add('sweep'), 320);
-      later(() => root.classList.add('titled'), 350);
+      later(() => { gl.className = gr.className = 'cs-glow flick'; }, 18);
+      later(() => { root.classList.add('lit'); gl.className = gr.className = 'cs-glow on'; }, 90);
+      later(() => root.classList.add('scan'), 108);
+      later(() => root.classList.add('sweep'), 192);
+      later(() => root.classList.add('titled'), 210);
       later(() => {
         const p = eyePx(cfg.zoomEye === 'L' ? cfg.eyeL : cfg.eyeR), big = p.d * 6, sm = p.d * 2.8;
         Object.assign(ret.style, { left: (p.x - big / 2) + 'px', top: (p.y - big / 2) + 'px', width: big + 'px', height: big + 'px' });
@@ -116,11 +116,11 @@
           { opacity: 0, left: (p.x - big / 2) + 'px', top: (p.y - big / 2) + 'px', width: big + 'px', height: big + 'px' },
           { opacity: 1, left: (p.x - sm / 2) + 'px', top: (p.y - sm / 2) + 'px', width: sm + 'px', height: sm + 'px', offset: .7 },
           { opacity: 1, left: (p.x - sm / 2) + 'px', top: (p.y - sm / 2) + 'px', width: sm + 'px', height: sm + 'px' }
-        ], { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
-      }, 700);
-      later(() => { root.classList.add('untitled'); }, 950);
+        ], { duration: 180, easing: 'cubic-bezier(.3,.7,.2,1)', fill: 'forwards' });
+      }, 420);
+      later(() => { root.classList.add('untitled'); }, 570);
       later(() => {
-        ret.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 250, fill: 'forwards' });
+        ret.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' });
         const p = eyePx(cfg.zoomEye === 'L' ? cfg.eyeL : cfg.eyeR);
         const mr = mark.getBoundingClientRect(), rr = root.getBoundingClientRect();
         const W = rr.width, H = rr.height;
@@ -130,7 +130,7 @@
         const ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
         const sm = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
         const lerp = (a, b, t) => a + (b - a) * t;
-        const T1 = 700, T2 = 0, t0 = performance.now();
+        const T1 = 450, T2 = 0, t0 = performance.now();
         const frame = now => {
           const el = now - t0; let x, y, r, fade;
           const e = ease(Math.min(1, el / T1)); x = lerp(A.x, C.x, e); y = lerp(A.y, C.y, e); r = A.r * Math.pow(C.r / A.r, e); fade = sm(.1, .8, el / T1);
@@ -141,10 +141,10 @@
           if (el < T1 + T2) raf = requestAnimationFrame(frame);
         };
         raf = requestAnimationFrame(frame);
-      }, 1040);
-      later(() => { logo.className = 'show'; cam.className = 'gone'; }, 1740);
-      later(() => { logo.classList.add('look'); startLook(); }, 1950);
-      later(() => { introDone = true; markFull(); if (pendingDone) finish(); }, 2000);
+      }, 624);
+      later(() => { logo.className = 'show'; cam.className = 'gone'; }, 1044);
+      later(() => { logo.classList.add('look'); startLook(); }, 1170);
+      later(() => { introDone = true; markFull(); if (pendingDone) finish(); }, 1200);
     }
     function short() {
       cam.className = 'gone';
@@ -155,7 +155,7 @@
     function finish() {
       if (finished) return; finished = true;
       if (!introDone) { pendingDone = true; finished = false; return; }
-      later(() => root.classList.add('out'), 350);
+      later(() => root.classList.add('out'), 120);
     }
     return {
       start(opts = {}) {
