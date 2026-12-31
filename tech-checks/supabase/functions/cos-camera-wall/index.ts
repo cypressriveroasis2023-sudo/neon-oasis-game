@@ -42,6 +42,7 @@ import { wepTrustAll, wepHttpClient } from './wepTls.ts';
 import { readCsr, makeCa, importCaKey, signRecorder } from './wepCert.ts';
 import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient.ts';
 import { adminLogin, factoryName, onFactory, switchBody } from './wepFactory.ts';
+import { readPeerCert, certInfo, toPem, sha256, tryPinned } from './wepFactoryCert.ts';
 import { wepHealthRow } from './wepSweep.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
@@ -455,6 +456,28 @@ Deno.serve(async request => {
         ? 'The recorder is still showing its old certificate. Upload the COS certificate in its Certificates page, turn it on, then check again.'
         : 'The recorder did not answer. It may be offline or busy restarting its web service; try again in a minute.' });
     }
+  }
+
+  if (action === 'wep_factory_read') {
+    // Read a recorder's factory certificate and test trusting exactly that one (James, 31 Dec 2026 4:09 PM CT).
+    // Owner and IT only (checked above). Read only: no sign-in, nothing on the recorder changes.
+    const asked = String(body.unit ?? '').slice(0, 40);
+    let target: Awaited<ReturnType<typeof resolveWepTarget>> = null;
+    try {
+      const { data: row, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: asked });
+      const key = !error && Array.isArray(row) && row.length === 1 ? parseWepPilotKey(row[0]) : null;
+      target = key ? await resolveWepTarget(db, key) : null;
+    } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
+    if (!target) return reply({ ok: false, unit: asked, error: 'COS has no current, confirmed address for this recorder.' }, 409);
+    try {
+      const der = await readPeerCert(target.host);
+      if (!der) return reply({ ok: false, unit: target.unitKey, error: 'The recorder did not send a certificate COS could read.' });
+      const info = certInfo(der), pem = toPem(der), fp = await sha256(der);
+      const names = [...info.dns, info.subject].filter((x, i, a) => !!x && a.indexOf(x) === i);
+      const tries: Record<string, unknown> = {};
+      for (const n of names.slice(0, 3)) tries[n] = await tryPinned(target.host, n, pem);
+      return reply({ ok: true, unit: target.unitKey, info, fingerprint: fp, tries });
+    } catch (e) { return reply({ ok: false, unit: target.unitKey, error: String((e as Error)?.message || e).slice(0, 200) }); }
   }
 
   if (action === 'wep_factory') {
