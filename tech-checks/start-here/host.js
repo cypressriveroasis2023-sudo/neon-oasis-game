@@ -11,6 +11,7 @@ import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-came-20261229';
 import {sheet} from './sheet.js?v=shelf-wait-20261229';
+import {openUnitPictures} from './field-view.js?v=field-view-20261231';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
@@ -259,6 +260,41 @@ function autoSteps(s, plan) {
   showSteps(s, plan);
 }
 
+function cosSwitch(s, panel) {
+  const group = node('div', '', 'sh-switch'); group.setAttribute('role', 'group'); group.setAttribute('aria-label', 'Tech Check or COS');
+  const view = node('section', '', 'sh-cosview'); view.setAttribute('aria-label', 'COS unit pictures');
+  let drawn = false, hid = [];
+  // While COS is on, the rest of the Service screen folds away so COS is all the tech sees; it comes back as it was.
+  const fold = on => {
+    for (const [el, was] of hid) { if (was) el.style.setProperty('display', was[0], was[1]); else el.style.removeProperty('display'); }
+    hid = [];
+    if (!on) return;
+    for (let at = panel; at && at.parentElement && !at.matches('#view-svc,#view-service,#appView,body'); at = at.parentElement) {
+      for (const sib of at.parentElement.children) {
+        if (sib === at || sib.matches('script,style,link,dialog')) continue;
+        const v = sib.style.getPropertyValue('display');
+        hid.push([sib, v ? [v, sib.style.getPropertyPriority('display')] : null]);
+        sib.style.setProperty('display', 'none', 'important');
+      }
+    }
+  };
+  const pick = which => {
+    for (const b of group.children) b.setAttribute('aria-pressed', String(b.dataset.shView === which));
+    if (which === 'cos') {
+      panel.dataset.shView = 'cos';
+      if (!view.isConnected) panel.append(view);
+      if (!drawn) { drawn = true; void openUnitPictures({context: s.c, sheet, into: view}); }
+    } else delete panel.dataset.shView;
+    fold(which === 'cos');
+    panel.scrollIntoView?.({block: 'start'});
+  };
+  for (const [which, label, icon] of [['techcheck', 'Tech Check', 'truckCheck'], ['cos', 'COS', 'photo']]) {
+    const b = node('button', label, 'sh-switch-b'); b.type = 'button'; b.dataset.shView = which; b.prepend(cosIcon(icon));
+    b.setAttribute('aria-pressed', String(which === 'techcheck')); b.onclick = () => pick(which); group.append(b);
+  }
+  return group;
+}
+
 function panelFor(s) {
   const panel = node('section', '', 'sh-panel sh-board'); panel.dataset.cosStartHere = ''; panel.dataset.shRole = s.role;
   panel.setAttribute('aria-label', 'Tech Check');
@@ -271,6 +307,9 @@ function panelFor(s) {
     cos.onclick = () => click('#cosITDailyHost [data-cos-it-view="fleet"]');
     head.append(cos);
   }
+  // Service opens on Tech Check, and a switch on top opens COS (James, 31 Dec 2026: "i want it to open tech check first
+  // and then have a toggle to open up cos"). COS for Service is Unit pictures; the Tech Check side is untouched.
+  if (s.role === 'service') head.append(cosSwitch(s, panel));
   panel.append(head);
   panel.append(todayCard({start: startStep, explain: explainDay, open: () => showSteps(s), label: s.role === 'it' ? IT_COPY.heading : undefined}));
   const list = node('div', '', 'sh-list sh-tiles'); panel.append(list);
@@ -607,7 +646,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=shelf-came-20261229', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=cos-switch-20261231', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);
