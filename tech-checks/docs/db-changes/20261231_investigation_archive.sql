@@ -1,3 +1,4 @@
+-- APPLIED 31 Dec 2026 (migration cos_investigation_archive_v1; cron job 78).
 -- Investigations: clear a case out to an archive, kept 90 days, then deleted for good.
 -- James, 31 Dec 2026 10:22 AM CT: "i want to be able to cancel an investigation also or clear it out
 -- but it can archive for a certain time."

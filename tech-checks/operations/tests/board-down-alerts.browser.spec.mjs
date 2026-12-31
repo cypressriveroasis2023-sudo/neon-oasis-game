@@ -169,6 +169,36 @@ test('Fleet down card says what COS has already done: customer emailed, restart,
   for (const line of none) expect(line).toMatch(/^Nothing logged yet: no customer email/);
 });
 
+// James, 31 Dec 2026 (photo of Sniper 227): emails he and Victor sent from Gmail did not show. Once the Owner connects
+// Gmail read-only, COS lists them, and until then the card offers the connection.
+test('Done so far lists emails sent from Gmail and offers the Owner to connect Gmail', async ({page}) => {
+  const downRows = [unit('SOLAR SPOTTER 050', {state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SOLAR SPOTTER 050 / Cam 1', status: 'offline', atSite: true}]}), unit('SPOTTER 307')];
+  const {app} = await mountFleet(page, false, {cameraStatus: {...report, units: downRows, counts: countUnits(downRows)}, advancingClock: true});
+  const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST,OPTIONS'};
+  const withMail = {...answer, actions: {emails: [
+    {kind: 'gmail_first', unit: 'Solar Spotter 050', at: t(60), to: 2, by: 'jmartin'},
+    {kind: 'gmail_auto', unit: 'Solar Spotter 050', at: t(59), by: 'example.com'},
+    {kind: 'gmail_follow', unit: 'SOLAR SPOTTER 050', at: t(30), to: 2, by: 'vgarcia'}], tickets: [], ticketsKnown: true, ticketChecked: {}}};
+  await page.route('**/functions/v1/cos-down-alerts', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors}) : r.fulfill({status: 200, headers: cors, json: withMail}));
+  await page.route('**/functions/v1/cos-alert-mail', r => r.abort());
+  await page.route('**/functions/v1/cos-mail-watch', r => r.request().method() === 'OPTIONS' ? r.fulfill({status: 204, headers: cors})
+    : r.fulfill({status: 200, headers: cors, json: {ok: true, connected: false, email: null, lastOk: null, lastError: null, emails: 0, canConnect: true, google: {client: 'x.apps.googleusercontent.com', email: 'owner@camerasonsite.com'}}}));
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  await page.clock.fastForward(125000);
+  await expect.poll(() => inBoard(host, root => !root.getElementById('tabDown').hidden), {timeout: 15000}).toBe(true);
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('#list .row.s-down')), {timeout: 15000}).toBe(true);
+  await inBoard(host, root => [...root.querySelectorAll('#list .row')].find(r => /050/.test(r.querySelector('.name')?.textContent || '')).click());
+  await expect.poll(() => inBoard(host, root => [...root.querySelectorAll('.diag .donebox li')].map(l => l.textContent))).toEqual([
+    expect.stringMatching(/^Customer emailed .+ · by jmartin · from Gmail$/),
+    expect.stringMatching(/^Follow-up sent .+ · by vgarcia · from Gmail$/),
+    expect.stringMatching(/^Only an automatic reply so far .+ nobody has answered$/)]);
+  await expect.poll(() => inBoard(host, root => root.querySelector('.diag .donebox .mwgo')?.textContent || '')).toBe('Connect Gmail (read only)');
+  expect(await inBoard(host, root => root.querySelector('.diag .donebox .mwline').textContent)).toMatch(/do not show here yet/);
+  if (process.env.SHOT_DIR) { await inBoard(host, root => root.querySelector('.diag .donebox')?.scrollIntoView({block: 'center'}));
+    await page.screenshot({path: process.env.SHOT_DIR + '/gmail-done-' + test.info().project.name + '.png'}); }
+});
+
 test('110 V card: record the customer approval against the work order; solar cards have no approval box', async ({page}) => {
   const downRows = [unit('SOLAR SPOTTER 050', {state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SOLAR SPOTTER 050 / Cam 1', status: 'offline', atSite: true}]}),
     unit('SPOTTER 307', {productId: '1001', state: 'RED', online: 0, offline: 1, cameraList: [{name: 'SPOTTER 307 / Cam 1', status: 'offline', atSite: true}]})];
