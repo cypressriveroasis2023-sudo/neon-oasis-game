@@ -1,0 +1,24 @@
+-- Blazer Building Southwest - Hartwood at Windstone (19777 Clay Rd, Katy): armed for New Year, applied by hand 31 Dec 2026 ~14:00 UTC.
+-- James 31 Dec 2026, 7:59 AM CT: "Blazer, clay rd location, arm up today at 3:00 pm till Monday at 6:00am".
+-- Tech Check goqrnolcvqnirjmzaeyk, holiday label christmas_newyear_2026. Data only; no schema, cron or function change.
+--
+-- What was written (one transaction):
+--   holiday_form_answers: a new 'recorded' answer for the site, choice closed_both_holidays, sheet_row -1020, units SPOTTER 196/225/236/292,
+--     responder James Martin, raw_choice = the chat quote (the Watchful sync reads the newest recorded answer per site).
+--   holiday_site_windows: newyear_start_local '2026-12-31T15:00:00', newyear_end_local '2027-01-04T06:00:00' (Central); note appended.
+--     Christmas (Dec 24 16:00 to Dec 28 06:00) unchanged.
+--   holiday_schedule_choices: SPOTTER 196, 225, 236, 292 -> closed_both_holidays, response_source 'chat'; notes appended.
+--
+-- What follows by itself:
+--   holiday-watchful sync (job 39) live 14:05 UTC: "COS Holiday - New Year" added at Watchful, Dec 31 15:00 to Jan 4 06:00, Armed (checked).
+--   jobs 40/41 (holiday_custom_window_tick): recorders to 24 hours from the 2:37 PM CT run (apply due from start minus 30 min),
+--     put back from the Jan 4 5:37 AM CT run; job 71 catch-up waits for greatest(christmas_end, newyear_end) = Jan 4 06:00.
+--   Watch: SPOTTER 292's recorder drive is dead (30 Dec); live alerts work, nothing is recorded there.
+--
+-- Rollback (before Dec 31 14:30 CT; after that, use the Holiday calendar's "Put back to normal now" for the site first):
+--   insert a newer holiday_form_answers row for the site with choice closed_christmas, status recorded (never delete the -1020 row);
+--   update holiday_site_windows set newyear_start_local = null, newyear_end_local = null where holiday_label = 'christmas_newyear_2026'
+--     and site_label = 'Blazer Building Southwest - Hartwood at Windstone';
+--   update holiday_schedule_choices set choice = 'closed_christmas' where holiday_label = 'christmas_newyear_2026'
+--     and unit_key in ('SPOTTER 196', 'SPOTTER 225', 'SPOTTER 236', 'SPOTTER 292');
+--   the next live Watchful sync then removes "COS Holiday - New Year" from the site.

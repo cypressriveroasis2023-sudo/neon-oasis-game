@@ -78,11 +78,11 @@ const meta = {
   clips: ['Sound and light', 'Voice clips on the camera', false, false],
 };
 
-async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = [], holiday = null} = {}) {
+async function fixture(page, {comparison = false, it = false, variedAudio = false, unavailable = [], holiday = null, unlinked = false} = {}) {
   const {app, state} = await mountFleet(page, it, {cameraStatus: report, advancingClock: true});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  const server = {cam: cameraPages(variedAudio), reads: 0, sets: [], writes: 0, mode: 'verified', matchCalls: [], matches: false,
+  const server = {unlinked, cam: cameraPages(variedAudio), reads: 0, sets: [], writes: 0, mode: 'verified', matchCalls: [], matches: false,
     sdReads: 0, sdQueue: [], sdCompleted: [], undo: null, lastHistory: null, recent: [], unavailable, checked: false, saveGate: null, holiday};
   const reply = (route, json, status = 200) => route.fulfill({status, headers: cors, json});
   await page.route(/\/functions\/v1\/cos-camera-desk(\?|$)/, route => route.request().method() === 'OPTIONS'
@@ -129,6 +129,15 @@ async function fixture(page, {comparison = false, it = false, variedAudio = fals
     const body = route.request().postDataJSON(); server.matchCalls.push(clone(body));
     if (body.action === 'holiday') return reply(route, {ok: true, unit: body.unit, holiday: clone(server.holiday), checked_at: checkedTime});
     if (body.action === 'last') return reply(route, {ok: true, live: true, last: clone(server.lastHistory), start_over: server.lastStartOver === true, running: false});
+    if (body.action === 'link_options' || body.action === 'link_set') {
+      if (body.action === 'link_set') server.unlinked = !body.watchful_project_id;
+      const sites = [{id: '01a2c829-6188-7dd2-9113-69f933670e53', name: 'Fixture monitoring site', likely: true},
+        {id: 'e750e99d-6188-4dd2-9113-69f933670e54', name: 'Another monitoring site', likely: false}];
+      return reply(route, {ok: true, unit: body.unit, mhelp_site: 'Fixture customer: monitoring site', sites,
+        link: server.unlinked ? null : {id: sites[0].id, name: sites[0].name, source: 'hand', by: 'fixture-owner@example.com'}});
+    }
+    if ((body.action === 'apply' || body.action === 'preview') && server.unlinked)
+      return reply(route, {error: 'COS does not know which Watchful site this unit is on. Pick it below, once, and COS will remember it.', unlinked: true}, 409);
     server.checked = true;
     if (body.action === 'apply' && server.watchfulDown > 0) {
       server.watchfulDown--;
@@ -918,4 +927,23 @@ test('a unit with no holiday going on shows no Holiday schedule area', async ({p
   const {host, server} = await fixture(page);
   await expect.poll(() => server.matchCalls.filter(c => c.action === 'holiday').length).toBeGreaterThan(0);
   expect(await holidayText(host)).toBe('');
+});
+
+// 31 Dec 2026 (James: "A yes"; Victor's card on Solar Spotter 009 said it could not look at the schedule):
+// a unit on no holiday list gets a picker, the pick is saved once, and the card checks against it straight away.
+test('an unlinked unit offers the Watchful site picker and checks after Save', async ({page}) => {
+  const {host, state, server} = await fixture(page, {unlinked: true});
+  await button(host, '#cardMatch', 'Verify now');
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('#mwLink select'))).toBe(true);
+  expect(await inBoard(host, root => root.querySelector('#cardMatch').textContent)).toContain('Pick it below');
+  expect(await inBoard(host, root => root.querySelector('#mwLink select').value)).toBe('01a2c829-6188-7dd2-9113-69f933670e53');
+  expect(await inBoard(host, root => [...root.querySelectorAll('#mwLink optgroup')].map(g => g.label))).toEqual(['Likely', 'All other sites']);
+  await button(host, '#mwLink', 'Save');
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'link_set').length).toBe(1);
+  expect(server.matchCalls.find(c => c.action === 'link_set').watchful_project_id).toBe('01a2c829-6188-7dd2-9113-69f933670e53');
+  await expect.poll(() => server.matchCalls.filter(c => c.action === 'preview').length).toBe(2);
+  await expect.poll(() => inBoard(host, root => !root.querySelector('#mwLink'))).toBe(true);
+  expect(server.matchCalls.some(c => c.action === 'apply')).toBe(false);
+  expect(server.writes).toBe(0);
+  expect(state.errors).toEqual([]);
 });

@@ -28,7 +28,7 @@ import {readSdCards, scheduleSdUnit, sdLinkTarget} from './sdCards';
 import {flagMotion, readMotion} from './cameraMotion';
 import {captureSettingsFrame, readWall, readNvrs, snapWall, snapNvr, snapAvig, readDrops, saveWallThumb, loadWallPicture, readRecons, loadReconPicture, readAvigs} from './cameraWall';
 import {readCamSettings, saveCamSetting} from './cameraSettings';
-import {lastWatchful, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
+import {lastWatchful, linkOptions, linkSet, matchWatchful, previewWatchful, undoWatchful} from './matchWatchful';
 import {readUnitHoliday} from './unitHoliday';
 import {wepCameras, wepEvents, wepMedia, wepCertInfo, wepCertSign, wepCertCheck} from './avigilonWep';
 import {readUnitUpdown} from './unitUpdown';
@@ -486,7 +486,7 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
       wep: {cameras: (unit: string) => wepCameras(unit), events: (unit: string) => wepEvents(unit),
         media: (unit: string, op: 'snapshot' | 'live' | 'clip', camera: string, extra?: {at?: string; seconds?: number}) => wepMedia(unit, op, camera, extra),
         certInfo: (unit: string) => wepCertInfo(unit), certSign: (unit: string, csr: string) => wepCertSign(unit, csr), certCheck: (unit: string) => wepCertCheck(unit)},
-      match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit)},
+      match: {apply: (unit: string) => matchWatchful(unit), preview: (unit: string) => previewWatchful(unit), undo: (runId: number) => undoWatchful(runId), last: (unit: string) => lastWatchful(unit), linkOptions: (unit: string) => linkOptions(unit), linkSet: (unit: string, id: string | null) => linkSet(unit, id)},
       // Confirm once. The server owns the batch even when this component is unmounted.
       firmware: {check: (unit: string) => checkFirmware(unit), enqueue: enqueueFirmware, jobs: firmwareJobs, history: firmwareHistory},
       motion: {read: (hours: number) => readMotion(hours), flag: (cameraId: number, begin: number, on: boolean, note?: string | null) => flagMotion(cameraId, begin, on, note)},
