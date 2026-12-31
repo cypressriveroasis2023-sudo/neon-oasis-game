@@ -114,3 +114,65 @@ Testing: actual local Node runner passed 11 policy tests and 5 fake Sheets publi
 is included in the existing Operations suite; PGlite/real PostgreSQL is unavailable locally on the connected computers used for this task.
 No GitHub Actions run was observed on the checked draft head. The DB test remains unexecuted; real multi-session contention,
 legacy path/role and end-to-end UI/server adapter tests remain mandatory. No merge/publish/deploy to production.
+
+
+## 2027 protected template and read-only commissioning
+Separately authorized operations work prepared a blank `01.2027` tab, sheet ID 20270104, 1000 rows x 16 columns.
+Readback verified all A2:P1000 cells blank. A:N retains legacy headers and Accounting columns exactly; new O Estimated Ceiling $
+and P Issuance Status distinguish requested/approved ceiling from Accounting actual amount. Protected-range creation receipts cover
+the full header and COS issuance columns A:D, F:G, I, O:P, with only approved owner and service account editor exception.
+Accounting can continue E invoice, H actual amount, J:N approval/receiving/packing slip/invoice/PO documentation.
+Accounting must not independently assign numbers. Existing 2026 rows remain untouched.
+Google connector readback omitted protected-range detail, so only the protected-range creation receipts and blank row/header are
+confirmed; actual service-runtime ACL and metadata verification remains required.
+Existing legacy duplicate used rows in 2025 and 2026 require an Accounting reconciliation baseline, not deletion or renumbering.
+The two duplicate unused next-number placeholders in prior year are a separate current allocation collision. No number seeded in new year.
+Classify same vendor+invoice repeated rows as possible paperwork duplicate or split; distinct vendor/document as possible duplicate
+number/reuse or split needing reconciliation. No evidence of actual duplicate payment from PO rows alone.
+Preserve the actual legacy coordinates and documents privately. Verify final first-unused number in tracker and sent PO mail after baseline.
+
+New `cos-po-tracker-preflight` is the first commissioning candidate, but is still **unreleased** and must not deploy with
+the allocator migration. It performs only read-only GETs to Google Sheets and private counter reads after an authenticated active
+unarchived exact Owner profile. No arbitrary workbook ID, row, range, URL, token or email taken from the request.
+Only POST empty object, exact configured COS Origin CORS, no wildcard, bounded body/Google response, bounded time, no-store.
+Returns minimal aggregate layout, historical/forward collision, counter and duplicate coordinates; never raw accounting rows,
+vendors, invoice amounts, personal data, keys or access token. The result always returns `canIssue:false`.
+`index.ts` uses existing protected server credential and PINNED service identity, signs read-only Google OAuth scope and
+reuses the shared `parseSheetsAccount` and `readSheetsJson` guards from the existing Google integration. No new credential.
+Public source `commissioning-config.ts` deliberately contains blank disabled values. The reviewed private deployment bundle (not GitHub)
+must pin the exact approved workbook ID, approved owner editor and actual HTTPS COS origin. All three are non-secret application
+configuration, not additional secrets. Packaging from a common functions root includes:
+- `cos-po-tracker-preflight/index.ts` entry;
+- `cos-po-tracker-preflight/preflight.mjs`;
+- `cos-po-tracker-preflight/commissioning-config.ts` privately configured;
+- unchanged `cos-operations-pages/googleSheets.ts` and its unchanged relative dependency `unitTracker.ts`;
+- existing pinned npm:jose dependency. Reuse the existing Supabase Auth/server credentials and protected Google service identity.
+Do not expose production workbook ID or configuration in public source, logs or exported URLs.
+Before any read-only deployment, complete latest hosted checks, validate Deno bundle compilation/imports and independently review exact
+privately configured source and endpoint identity. Separately approved deploy only this new read-only function. Prefer gateway verification
+of user JWT in addition to internal Auth/profile check if compatible with live user JWT. Test no-token denial, Service and IT rejection,
+Owner empty-body success, malicious arbitrary ID/range denied, exact Origin, no secrets or row contents; read-only result still holds
+on duplicate/counter/layout issues. No migration, number, write scope, scheduler or SMS sender enabled. Verify own deployed source.
+After commissioning, resolve collision and legacy baseline in separate approved cutover; test actual actor/job/catalog/price admission,
+manual/auto shared allocator DB locks, protected writer, actual private staff sender and disclosure boundary. No false "automatic issuance ready".
+
+## Home Depot eligible-material QR
+The private business record shows retailer-confirmed activation Dec29, Dec30 refund confirmation, and an exact private staff email
+attachment from Dec29 matching the owner's Library artifact name and byte count. That is historical status proof, not a current status check.
+No QR ID/file path, staff names or artifact bytes in public source. Privately import the exact previously approved staff attachment into
+authenticated COS storage, pin immutable asset version and compute/compare original attachment SHA-256; do not generate a new QR or share
+an owner's Library link publicly. Confirm currently active through direct retailer or authenticated retailer account evidence; conservative
+24-hour freshness policy and latest status checked before showing/sending, no reliance on the older confirmation alone.
+Only exact catalog Home Depot vendor ID and purchase-specific verified Texas manufacturing-eligible items (all items eligible) get
+tax-exempt QR link after verified PO issuance. Ordinary taxable/uncertain items must use correct all-in estimate and no QR;
+if tax uncertainty affects approved cost, hold. Link is fixed COS authenticated staff route for exact request ID,
+not bearer token or public artifact URL; download independently verifies exact current requesting staff and active/verified non-test
+identity, rechecks eligibility and current exemption, reads pinned artifact only, private no-store delivery.
+Draft `po-tax-qr.mjs` and fixture tests enforce intent/authorization. Actual asset import, retailer status adapter, route and SMS outbox
+integration are deliberately not connected. Do not impersonate a human Owner for autonomous SMS. Existing owner-only staff reminder
+claim has PO category, provider receipt ID and request dedup, but requires a narrow separately authorized system/outbox sender and exact
+native profile-to-recipient binding plus STOP/identity checks; no arbitrary phone or bypass of existing approval/opt-out.
+
+Latest actual local Node run: **24/24** fixture tests (11 policy, 5 tracker publication, 5 read-only preflight, 3 private QR).
+DB PGlite fixture is in the existing Operations suite but real database/multi-session contention and Deno/external integrations remain
+unverified. Hosted checks must pass on the latest head. Keep this PR draft; no merge, deployment, grant, production number or SMS.
