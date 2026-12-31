@@ -11,7 +11,7 @@ import {cosIcon} from '../cos-look/icons.js';
 import {repairsClient, repairShelf, repairSteps} from './repairs.js?v=repair-shelf-20261224';
 import {shelfClient, shelfStock, shelfShort} from './shelf.js?v=shelf-came-20261229';
 import {sheet} from './sheet.js?v=shelf-wait-20261229';
-import {openUnitPictures} from './field-view.js?v=field-view-20261231';
+import {openUnitPictures} from './field-view.js?v=snipers-20261231';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
@@ -646,7 +646,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=cos-switch-20261231', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=snipers-20261231', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

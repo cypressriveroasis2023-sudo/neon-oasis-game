@@ -3,14 +3,21 @@
 // Owner, IT and Service, on their own sign-in. Read only, except Get new pictures, which asks cos-camera-wall for one new
 // picture of each camera of one unit, one camera at a time (cellular routers), with the camera cron secret; that is the same
 // read-only live-stream picture the Video Wall takes. No address, port, password or setting is ever returned or changed.
+// Snipers and CAM Vs too (James, 31 Dec 2026, "yes"): their pictures and Take a new picture come from cos-camera-wall's
+// avigilon.ts (one read-only still GET per camera port, one at a time; a camera that refused the login is not asked again).
+// Deployed as a loader pinned to a commit, because it imports ../cos-camera-wall/avigilon.ts and watchful.ts.
 // Actions: units | unit {unit} | pictures {unit}. verify_jwt off: the caller's sign-in is checked here.
-import {plainError, readAsk, sameUnit, thumbPath, unitList, type WallRow} from './rules.ts';
+import {avigCameras, avigUnitList, plainError, readAsk, sameUnit, thumbPath, unitList, type AvPic, type AvUnit, type WallRow} from './rules.ts';
+import {createClient} from 'npm:@supabase/supabase-js@2';
+import {avigilonSnap, avigilonWallAll} from '../cos-camera-wall/avigilon.ts';
+import {watchfulWall} from '../cos-camera-wall/watchful.ts';
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGIN = 'https://cypressriveroasis2023-sudo.github.io';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WALL = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-wall?forceFunctionRegion=us-east-1';
 const BUDGET_MS = 110_000;
 
+const db = createClient(URL_, SERVICE, {auth: {persistSession: false, autoRefreshToken: false}});
 const svc = {apikey: SERVICE, Authorization: 'Bearer ' + SERVICE, 'Content-Type': 'application/json'};
 async function rpc(name: string, args: Record<string, unknown> = {}) {
   const r = await fetch(URL_ + '/rest/v1/rpc/' + name, {method: 'POST', headers: svc, body: JSON.stringify(args), signal: AbortSignal.timeout(15000)});
@@ -33,6 +40,11 @@ async function sign(paths: string[]): Promise<Map<string, string>> {
   return out;
 }
 async function wallRows(): Promise<WallRow[]> { const d = await rpc('cos_wall_read_v1'); return Array.isArray(d) ? d : []; }
+async function avUnits(): Promise<AvUnit[]> { const d = await rpc('cos_field_avigilon_units_v1'); return Array.isArray(d) ? d : []; }
+async function avPics(): Promise<AvPic[]> { return await avigilonWallAll(db, watchfulWall).catch(() => []) as AvPic[]; }
+async function avView(u: AvUnit) {
+  return {unit: u.unit_key, customer: u.customer ?? '', placement: u.placement ?? '', kind: 'avigilon', cameras: avigCameras(u, await avPics())};
+}
 async function unitView(unit: string) {
   const rows = (await wallRows()).filter(r => sameUnit(r.unit_key, unit));
   const paths = rows.flatMap(r => r.taken_at ? [thumbPath(r.camera_device_id, r.taken_at), r.camera_device_id + '.mp4'] : []);
@@ -64,10 +76,30 @@ if (import.meta.main) Deno.serve(async req => {
   const ask = readAsk(await req.json().catch(() => null));
   if (!ask) return reply({error: 'Unknown request.'}, 400);
   try {
-    if (ask.action === 'units') return reply({ok: true, units: unitList(await wallRows())});
-    if (ask.action === 'unit') return reply({ok: true, ...(await unitView(ask.unit))});
-    // Get new pictures: one unit, one camera at a time.
+    if (ask.action === 'units') {
+      const [wall, av, pics] = await Promise.all([wallRows(), avUnits().catch(() => []), avPics()]);
+      const list = [...unitList(wall), ...avigUnitList(av, pics)].sort((a, b) => a.unit.localeCompare(b.unit, 'en', {numeric: true}));
+      return reply({ok: true, units: list});
+    }
     const rows = (await wallRows()).filter(r => sameUnit(r.unit_key, ask.unit));
+    const av = rows.length ? null : (await avUnits()).find(u => sameUnit(u.unit_key, ask.unit)) ?? null;
+    if (ask.action === 'unit') return reply({ok: true, ...(av ? await avView(av) : await unitView(ask.unit))});
+    if (av) {
+      // Sniper / CAM V: one request at a time across the unit's router ports (avigilonSnap keeps one in flight).
+      const claim = await rpc('cos_field_pictures_claim_v1', {p_actor: actor, p_unit: av.unit_key, p_cameras: 1});
+      if (!claim?.ok) return reply({error: claim?.why === 'too_soon' ? 'Someone just asked for this unit\u2019s pictures. Try again in ' + (claim.wait || 120) + ' seconds.'
+        : claim?.why === 'too_many' ? 'That is a lot of pictures this hour. Try again later.' : 'Not allowed.'}, 429);
+      const t0 = Date.now() - 5000;
+      const snap = await avigilonSnap(db, av.camera_device_id, 0).catch(() => ({ok: false, error: 'No picture came back.'} as {ok: boolean; error?: string}));
+      const view = await avView(av);
+      const results = view.cameras.length ? view.cameras.map(c => {
+        const ok = c.src === 'direct' && !!c.takenAt && Date.parse(c.takenAt) >= t0;
+        return {id: c.id, camera: c.camera, ok, why: ok ? '' : plainError(snap.error || 'did not answer')};
+      }) : [{id: av.unit_key, camera: av.unit_key, ok: false, why: plainError(snap.error || 'did not answer')}];
+      await rpc('cos_field_pictures_finish_v1', {p_id: claim.id, p_taken: results.filter(x => x.ok).length}).catch(() => null);
+      return reply({ok: true, results, ...view});
+    }
+    // Get new pictures: one unit, one camera at a time.
     if (!rows.length) return reply({error: 'COS has no camera on this unit it can take a picture of.'}, 404);
     const claim = await rpc('cos_field_pictures_claim_v1', {p_actor: actor, p_unit: rows[0].unit_key, p_cameras: rows.length});
     if (!claim?.ok) return reply({error: claim?.why === 'too_soon' ? 'Someone just asked for this unit\u2019s pictures. Try again in ' + (claim.wait || 120) + ' seconds.'
