@@ -18,7 +18,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const startHereTag='    <script type="module" src="./start-here/host.js?v=snipers-20261231"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
-  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-gold-20261231"></script>\n';
+  const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-fast-20261231"></script>\n';
   assert.equal(html.split(introTag).length-1,1);
   // Reviewed extension: keeps the page black until the intro is up, so the older splash never flashes first (James, 29 Dec 2026).
   // Reviewed extension: the page is black from the very first paint, before any script or stylesheet (James, 30 Dec 2026: white flash on his phone).
