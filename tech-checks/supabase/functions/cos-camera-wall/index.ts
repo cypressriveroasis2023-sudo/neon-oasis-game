@@ -44,6 +44,8 @@ import { WEP_OPS, wepCreds, wepPilotUnit, wepRun, type WepOp } from './wepClient
 import { adminLogin, factoryName, onFactory, switchBody } from './wepFactory.ts';
 import { readPeerCert, certInfo, toPem, sha256, tryPinned } from './wepFactoryCert.ts';
 import { wepHealthRow } from './wepSweep.ts';
+import { pinnedFetch, cleanPin, PinnedTlsError } from './wepPinned.ts';
+import type { WepConn } from './wepClient.ts';
 import { watchfulRun, watchfulWall } from './watchful.ts';
 // Recorder replay: the Camera Desk's own puller and MP4 writer, which handle a recorder's jumping frame clock
 // (24 Dec 2026: the camera puller saved Spotter 261 with 6-hour pieces and refused Spotter 315 for a step back in time).
@@ -89,6 +91,19 @@ async function wepClientFor(db: any): Promise<unknown | null> {
   try { const { data } = await db.rpc('cos_wep_ca_v1'); extra = Array.isArray(data) ? data.map((r: any) => String(r.cert_pem ?? '')) : []; } catch { extra = []; }
   const { trust } = await wepTrustAll(n => Deno.env.get(n), extra);
   return wepHttpClient(trust, Deno as unknown as { createHttpClient?: (o: { caCerts: string[] }) => unknown });
+}
+
+/* The connection for one recorder (James, 31 Dec 2026 4:25 PM CT). When COS has the recorder's own factory certificate on
+   file (wep_pin), it is reached over wepPinned.ts: only that exact certificate, with proof of its key. Otherwise the
+   COS-signed route as before. Never both, and never an unchecked connection. */
+async function wepPinOf(db: any, unitKey: string): Promise<string> {
+  try { const { data } = await db.rpc('cos_wep_pin_v1', { p_unit: unitKey }); return cleanPin(typeof data === 'string' ? data : ''); } catch { return ''; }
+}
+async function wepConnFor(db: any, unitKey: string, host: string): Promise<WepConn | null> {
+  const pin = await wepPinOf(db, unitKey);
+  if (pin) return { host, client: null, fetch: pinnedFetch(pin) };
+  const client = await wepClientFor(db);
+  return client ? { host, client, fetch } : null;
 }
 
 // video port: 554 behind a low web port (80 on most Rangers, 81 on recorders), else the web port + 54 (1454 ...)
@@ -300,8 +315,8 @@ Deno.serve(async request => {
     // Recorder check on a schedule (James, 31 Dec 2026: "yes"): up to 4 set-up recorders a run, oldest check first, one at a
     // time, read only over each recorder's COS-signed certificate (the same "cameras" read as the card); names and states kept.
     if (action === 'wep_sweep') {
-      const client = await wepClientFor(db); const creds = wepCreds(n => Deno.env.get(n));
-      if (!client || !creds) return reply({ ok: false, error: 'Recorder video is not set up on COS.' }, 503);
+      const creds = wepCreds(n => Deno.env.get(n));
+      if (!creds) return reply({ ok: false, error: 'Recorder video is not set up on COS.' }, 503);
       const { data: due, error: dueErr } = await db.rpc('cos_wep_sweep_due_v1', { p_n: Math.min(6, Math.max(1, Number(body.n) || 4)) });
       if (dueErr) return reply({ ok: false, error: 'COS could not list the recorders.' }, 503);
       const done: any[] = []; const t0 = Date.now();
@@ -313,8 +328,13 @@ Deno.serve(async request => {
           const key = !error && Array.isArray(rows) && rows.length === 1 ? parseWepPilotKey(rows[0]) : null;
           const target = key ? await resolveWepTarget(db, key) : null;
           if (!target) row = wepHealthRow(409, { error: 'COS has no current, confirmed address for this recorder.' });
-          else { const r = await wepRun('cameras', {}, { host: target.host, client, fetch }, creds); row = wepHealthRow(r.status, r.json); }
-        } catch { row = wepHealthRow(504, { error: 'The recorder did not answer in time.' }); }
+          else {
+            const conn = await wepConnFor(db, target.unitKey, target.host);
+            if (!conn) row = wepHealthRow(503, { error: 'COS cannot check this recorder\'s certificate yet.' });
+            else { const r = await wepRun('cameras', {}, conn, creds); row = wepHealthRow(r.status, r.json); }
+          }
+        } catch (e) { row = wepHealthRow(504, { error: e instanceof PinnedTlsError && (e.code === 'pin_mismatch' || e.code === 'proof')
+          ? 'The recorder\'s certificate is not the one COS has on file. COS sent it nothing.' : 'The recorder did not answer in time.' }); }
         await db.rpc('cos_wep_health_save_v1', { p_unit: unit, p_row: row });
         done.push({ unit, ok: row.ok, up: row.up, total: row.total, recording: row.recording });
       }
@@ -458,6 +478,47 @@ Deno.serve(async request => {
     }
   }
 
+  if (action === 'wep_pin') {
+    // COS trusts the recorder's OWN factory certificate (James, 31 Dec 2026 4:09 PM and 4:25 PM CT). Owner and IT only (checked
+    // above). Steps: read the certificate the recorder presents (public), refuse a COS-signed one (customers' apps need the
+    // factory one), open a connection that accepts only that exact certificate with proof of its key, and ask the recorder's
+    // video service for its health. Only then is the fingerprint put on file. dry: true does all of it and saves nothing.
+    // Nothing here signs in to a recorder or changes one. A pin already on file is never replaced unless replace: true.
+    const asked = String(body.unit ?? '').slice(0, 40), dry = body.dry === true, replace = body.replace === true;
+    let target: Awaited<ReturnType<typeof resolveWepTarget>> = null, product = '';
+    try {
+      const { data: row, error } = await db.rpc('cos_av_wep_unit_v1', { p_unit: asked });
+      const key = !error && Array.isArray(row) && row.length === 1 ? parseWepPilotKey(row[0]) : null;
+      product = key ? String(row[0].product_id) : '';
+      target = key ? await resolveWepTarget(db, key) : null;
+    } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
+    if (!target) return reply({ ok: false, unit: asked, error: 'COS has no current, confirmed address for this recorder. It may be offline.' }, 409);
+    const unitKey = target.unitKey, ip = target.host;
+    try {
+      const der = await readPeerCert(ip);
+      if (!der) return reply({ ok: false, unit: unitKey, error: 'The recorder did not send a certificate COS could read.' });
+      const info = certInfo(der), fp = await sha256(der);
+      if (/COS WEP/i.test(info.issuer)) return reply({ ok: false, unit: unitKey, error: 'This recorder is still on COS\'s certificate. Put its factory certificate back on first.' }, 409);
+      if (!info.selfSigned) return reply({ ok: false, unit: unitKey, info, error: 'This is not a factory certificate (it was issued by ' + info.issuer.slice(0, 60) + '). COS did not pin it.' }, 409);
+      const had = await wepPinOf(db, unitKey);
+      if (had && had !== fp && !replace) return reply({ ok: false, unit: unitKey, info, fingerprint: fp, onFile: had,
+        error: 'This recorder now presents a different certificate than the one COS has on file. COS did not change the pin.' }, 409);
+      const again = await readPeerCert(ip);
+      if (!again || await sha256(again) !== fp) return reply({ ok: false, unit: unitKey, error: 'The recorder presented two different certificates in a row. COS did not pin it.' }, 409);
+      const r = await pinnedFetch(fp)('https://' + ip + '/mt/api/rest/v1/health', { redirect: 'error', signal: AbortSignal.timeout(20000) });
+      const t = (await r.text()).slice(0, 200), health = /GOOD/i.test(t) ? 'GOOD' : t.replace(/[^A-Za-z _-]/g, '').slice(0, 40);
+      if (!r.ok) return reply({ ok: false, unit: unitKey, info, fingerprint: fp, error: 'The recorder answered over its own certificate but its video service said ' + r.status + '.' });
+      if (dry) return reply({ ok: true, dry: true, unit: unitKey, info, fingerprint: fp, health, onFile: had || null });
+      const { error: saveErr } = await db.rpc('cos_wep_pin_save_v1', { p_unit: unitKey, p_product: product, p_ip: ip, p_fp: fp, p_subject: info.subject.slice(0, 200), p_not_after: info.notAfter, p_by: ok });
+      if (saveErr) return reply({ ok: false, unit: unitKey, info, fingerprint: fp, health, error: 'The recorder passed, but COS could not put its certificate on file.' }, 503);
+      await db.rpc('cos_wep_unit_enable_v1', { p_unit: unitKey, p_product: product, p_ip: ip, p_by: ok });
+      return reply({ ok: true, unit: unitKey, info, fingerprint: fp, health, replaced: !!had && had !== fp });
+    } catch (e) {
+      const code = e instanceof PinnedTlsError ? e.code : '';
+      return reply({ ok: false, unit: unitKey, code, error: e instanceof PinnedTlsError ? e.message : 'The recorder did not answer. It may be offline; try again in a minute.' });
+    }
+  }
+
   if (action === 'wep_factory_read') {
     // Read a recorder's factory certificate and test trusting exactly that one (James, 31 Dec 2026 4:09 PM CT).
     // Owner and IT only (checked above). Read only: no sign-in, nothing on the recorder changes.
@@ -533,8 +594,6 @@ Deno.serve(async request => {
     if (!unit) { try { const { data } = await db.rpc('cos_wep_unit_on_v1', { p_unit: String(body.unit ?? '').slice(0, 40) }); unit = typeof data === 'string' && data ? data : null; } catch { unit = null; } }
     if (!unit) return reply({ ok: false, error: 'This unit is not set up for the Avigilon Web Endpoint yet.' }, 404);
     if (!(WEP_OPS as readonly string[]).includes(op)) return reply({ ok: false, error: 'Unknown request.' }, 400);
-    const client = await wepClientFor(db);
-    if (!client) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet.' }, 503);
     const creds = wepCreds(n => Deno.env.get(n));
     if (!creds) return reply({ ok: false, error: 'The Avigilon Web Endpoint sign-in is not set up on COS.' }, 503);
     let target: Awaited<ReturnType<typeof resolveWepTarget>> = null;
@@ -545,13 +604,18 @@ Deno.serve(async request => {
     } catch { return reply({ ok: false, error: 'COS could not look up this recorder.' }, 503); }
     if (!target) return reply({ ok: false, error: 'COS has no current, confirmed address for this recorder. It may be offline.' }, 409);
     try {
-      const r = await wepRun(op, { camera: body.camera, at: body.at, seconds: body.seconds }, { host: target.host, client, fetch }, creds);
+      const conn = await wepConnFor(db, target.unitKey, target.host);
+      if (!conn) return reply({ ok: false, error: 'COS cannot check the recorder\'s certificate yet.' }, 503);
+      const r = await wepRun(op, { camera: body.camera, at: body.at, seconds: body.seconds }, conn, creds);
       if (r.media) {
         const h = headers(request); h.set('Content-Type', r.media.type); h.set('x-wep', JSON.stringify({ ok: true, ...r.media.meta }));
         return new Response(r.media.bytes, { status: 200, headers: h });
       }
       return reply(r.json ?? { ok: false }, r.status);
-    } catch { return reply({ ok: false, error: 'The recorder did not answer in time.' }, 504); }
+    } catch (e) {
+      if (e instanceof PinnedTlsError && (e.code === 'pin_mismatch' || e.code === 'proof')) return reply({ ok: false, error: 'The recorder\'s certificate is not the one COS has on file, so COS sent it nothing. If the recorder was replaced or reset, pin it again.' }, 502);
+      return reply({ ok: false, error: 'The recorder did not answer in time.' }, 504);
+    }
   }
 
   if (action === 'read') {
