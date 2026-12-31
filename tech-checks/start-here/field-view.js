@@ -1,10 +1,9 @@
 // A little more of COS for the Service techs (James Martin, 31 Dec 2026: "i like the shelf, that way they can see the units
 // onsite so they dont guess"; "i would like them to be able to populate the latest pics also").
-// Two screens, both through the edge function cos-field-view on the tech's own sign-in:
-//   The shelf in the shop: what IT has tested and ready, by kind, and what is not ready yet. Look only.
-//   Unit pictures: find a unit, see each camera's last picture and how old it is, and Get new pictures (one camera at a time).
-// Nothing here changes a camera, a unit or the shelf. No address, port or password is shown.
-import {KINDS, needsText} from './shelf.js?v=shelf-came-20261229';
+// James chose pictures only, no shelf, and that Service opens on Tech Check with a Tech Check / COS switch on top.
+// COS for Service is Unit pictures, through the edge function cos-field-view on the tech's own sign-in: find a unit,
+// see each camera's last picture and how old it is, and Get new pictures (one camera at a time).
+// Nothing here changes a camera or a unit. No address, port or password is shown.
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-field-view';
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -40,34 +39,12 @@ export function fieldClient(context) {
     if (!r.ok || !j?.ok) throw new Error(typeof j?.error === 'string' ? j.error : 'COS could not answer just now. Try again.');
     return j;
   }
-  return {shelf: () => call({action: 'shelf'}), units: () => call({action: 'units'}), unit: unit => call({action: 'unit', unit}), pictures: unit => call({action: 'pictures', unit})};
+  return {units: () => call({action: 'units'}), unit: unit => call({action: 'unit', unit}), pictures: unit => call({action: 'pictures', unit})};
 }
 
-export async function openFieldShelf({context, sheet}) {
-  const {body} = sheet('Shelf in the shop'), client = fieldClient(context);
-  async function load() {
-    body.replaceChildren(node('p', 'Reading the shelf\u2026', 'sh-note'));
-    let d;
-    try { d = await client.shelf(); } catch (e) { body.replaceChildren(node('p', e.message, 'sh-note'), press('Try again', () => void load())); return; }
-    const ready = Array.isArray(d.ready) ? d.ready : [], waiting = Array.isArray(d.waiting) ? d.waiting : [];
-    const top = node('p', ready.length === 1 ? '1 unit tested and ready' : ready.length + ' units tested and ready', 'sh-shelf-total');
-    const rows = KINDS.map(type => {
-      const on = ready.filter(r => r.type === type), wait = waiting.filter(w => w.type === type);
-      const row = node('section', '', 'sh-shelf-row'), head = node('div', '', 'sh-shelf-head'); row.dataset.shKind = type; row.setAttribute('aria-label', type + ' shelf');
-      head.append(node('h3', type), node('span', on.length ? on.length + ' ready' : 'None ready', 'sh-shelf-count'));
-      head.lastChild.dataset.full = String(on.length > 0); row.append(head);
-      if (on.length) { const units = node('div', '', 'sh-shelf-units'); units.append(...on.map(u => { const c = node('div', '', 'sh-shelf-unit'), w = node('div', '', 'sh-shelf-words'); w.append(node('strong', u.type + ' ' + u.tag), node('span', 'Ready', 'sh-shelf-ready'), node('small', 'Tested by ' + u.tested_by + ' \u00b7 ' + day(u.tested_at))); c.append(w); return c; })); row.append(units); }
-      else row.append(node('p', 'Nothing on this shelf right now. Ask IT before you count on one.', 'sh-shelf-low'));
-      if (wait.length) row.append(node('h4', 'Not ready yet', 'sh-shelf-waith'), ...wait.map(w => { const c = node('div', '', 'sh-shelf-unit sh-shelf-wait'), x = node('div', '', 'sh-shelf-words'); x.append(node('strong', w.type + ' ' + w.tag), node('span', 'Needs ' + needsText(w), 'sh-shelf-low')); c.append(x); return c; }));
-      return row;
-    });
-    body.replaceChildren(top, node('p', 'Need one for a job or your truck? Ask IT to send it to you in Tech Check, then tap Receive a unit.', 'sh-note'), ...rows, press('Read again', () => void load(), 'sh-fv-alt'));
-  }
-  await load();
-}
-
-export async function openUnitPictures({context, sheet}) {
-  const {body, d} = sheet('Unit pictures'), client = fieldClient(context);
+/** Unit pictures, drawn into `into` (the COS side of the Service home), or in a sheet when no `into` is given. */
+export async function openUnitPictures({context, sheet, into}) {
+  const {body, d} = into ? {body: into, d: into} : sheet('Unit pictures'), client = fieldClient(context);
   let units = null;
   const box = node('input', '', 'sh-input'); box.type = 'search'; box.placeholder = 'Unit number or customer'; box.setAttribute('aria-label', 'Find a unit');
   box.autocomplete = 'off'; box.inputMode = 'search';
@@ -78,7 +55,7 @@ export async function openUnitPictures({context, sheet}) {
       say.textContent = 'Reading units\u2026';
       try { units = (await client.units()).units || []; say.textContent = ''; } catch (e) { say.textContent = e.message; return; }
     }
-    paint(); box.focus();
+    paint(); if (!into) box.focus();
   }
   function paint() {
     const hits = findUnits(units || [], box.value);
@@ -108,7 +85,7 @@ export async function openUnitPictures({context, sheet}) {
     go.setAttribute('aria-label', 'Get new pictures of ' + v.unit);
     body.replaceChildren(press('\u2039 Find another unit', () => void search(), 'sh-fv-alt'), head, go, say, grid);
     say.textContent = note || '';
-    d.scrollTop = 0; body.scrollTop = 0;
+    d.scrollTop = 0; body.scrollTop = 0; if (into) (into.closest('.sh-panel') || into).scrollIntoView?.({block: 'start'});
   }
   async function show(unit) {
     body.replaceChildren(node('p', 'Reading ' + unit + '\u2026', 'sh-note'));

@@ -1,5 +1,5 @@
--- Field view for Service techs (James Martin, 31 Dec 2026: "i like the shelf, that way they can see the units onsite so
--- they dont guess"; "i would like them to be able to populate the latest pics also").
+-- Field view for Service techs (James Martin, 31 Dec 2026: "i would like them to be able to populate the latest pics also";
+-- "no shelf but yes on the pics").
 -- Tech Check project goqrnolcvqnirjmzaeyk. Read only, except one row per picture request in app_private.field_view_asks.
 -- Used only by the edge function cos-field-view (service_role). No existing object, cron job or audit action changes.
 
@@ -23,17 +23,6 @@ language sql stable security definer set search_path = '' as $$
    limit 1
 $$;
 
--- The shop shelf, to look at only: no ids, photos or buttons.
-create or replace function public.cos_field_shelf_v1() returns jsonb
-language sql stable security definer set search_path = '' as $$
-  select jsonb_build_object(
-    'ready', coalesce((select jsonb_agg(jsonb_build_object('type', s.family, 'tag', s.unit_tag, 'tested_by', s.tested_by_name, 'tested_at', s.tested_at)
-        order by s.family, s.unit_tag) from app_private.shelf_ready_v1() s), '[]'::jsonb),
-    'waiting', coalesce((select jsonb_agg(jsonb_build_object('type', w.family, 'tag', w.unit_tag, 'needs', w.needs, 'note', w.note)
-        order by w.family, w.unit_tag) from app_private.shelf_waiting_v1() w), '[]'::jsonb))
-$$;
-
--- A picture request: one unit at a time per person, the same unit not again inside 2 minutes, 20 a person an hour.
 create or replace function public.cos_field_pictures_claim_v1(p_actor uuid, p_unit text, p_cameras integer) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare new_id bigint; last_at timestamptz;
@@ -56,17 +45,14 @@ language sql security definer set search_path = '' as $$
 $$;
 
 revoke all on function public.cos_field_view_actor_v1(uuid) from public, anon, authenticated;
-revoke all on function public.cos_field_shelf_v1() from public, anon, authenticated;
 revoke all on function public.cos_field_pictures_claim_v1(uuid, text, integer) from public, anon, authenticated;
 revoke all on function public.cos_field_pictures_finish_v1(bigint, integer) from public, anon, authenticated;
 grant execute on function public.cos_field_view_actor_v1(uuid) to service_role;
-grant execute on function public.cos_field_shelf_v1() to service_role;
 grant execute on function public.cos_field_pictures_claim_v1(uuid, text, integer) to service_role;
 grant execute on function public.cos_field_pictures_finish_v1(bigint, integer) to service_role;
 
 -- Rollback:
 -- drop function if exists public.cos_field_pictures_finish_v1(bigint, integer);
 -- drop function if exists public.cos_field_pictures_claim_v1(uuid, text, integer);
--- drop function if exists public.cos_field_shelf_v1();
 -- drop function if exists public.cos_field_view_actor_v1(uuid);
 -- drop table if exists app_private.field_view_asks;

@@ -1,13 +1,13 @@
 // Pure rules for cos-field-view (tested by rules_test.mjs).
 export type WallRow = {camera_device_id: number; unit_key: string; camera: string; placement: string | null; customer: string | null;
   taken_at: string | null; tried_at: string | null; ok: boolean; error: string | null};
-export type Ask = {action: 'shelf'} | {action: 'units'} | {action: 'unit'; unit: string} | {action: 'pictures'; unit: string};
+export type Ask = {action: 'units'} | {action: 'unit'; unit: string} | {action: 'pictures'; unit: string};
 
 const UNIT = /^[A-Za-z0-9][A-Za-z0-9 ._#()\/-]{1,59}$/;
 /** What the screen sent, checked. A unit is named as COS names it; nothing else is taken from the request. */
 export function readAsk(v: unknown): Ask | null {
   const a = v as {action?: unknown; unit?: unknown};
-  if (a?.action === 'shelf' || a?.action === 'units') return {action: a.action};
+  if (a?.action === 'units') return {action: a.action};
   if ((a?.action === 'unit' || a?.action === 'pictures') && typeof a.unit === 'string' && UNIT.test(a.unit.trim())) return {action: a.action, unit: a.unit.trim()};
   return null;
 }

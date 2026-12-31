@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import {readAsk, sameUnit, unitList, plainError} from './rules.ts';
 test('only known asks, a sane unit name', () => {
-  assert.deepEqual(readAsk({action: 'shelf'}), {action: 'shelf'});
+  assert.equal(readAsk({action: 'shelf'}), null); // no shelf for Service (James, 31 Dec 2026: "no shelf")
   assert.deepEqual(readAsk({action: 'pictures', unit: ' SPOTTER 247 '}), {action: 'pictures', unit: 'SPOTTER 247'});
   assert.equal(readAsk({action: 'pictures', unit: 'x'}), null);
   assert.equal(readAsk({action: 'set', unit: 'SPOTTER 247'}), null);

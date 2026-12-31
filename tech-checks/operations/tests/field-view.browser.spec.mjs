@@ -1,8 +1,9 @@
 import {test,expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {mountTransfers} from './helpers/transfer-fixture.mjs';
-// James, 31 Dec 2026: "i like the shelf, that way they can see the units onsite so they dont guess"; "i would like them to be
-// able to populate the latest pics also". Service's More tools: Shelf in the shop (look only) and Unit pictures.
+// James, 31 Dec 2026: "i would like them to be able to populate the latest pics also"; "no shelf but yes on the pics";
+// "i want it to open tech check first and then have a toggle to open up cos". Service opens on Tech Check; a Tech Check /
+// COS switch on top opens COS, which for Service is Unit pictures.
 let f;test.afterEach(async()=>{await f?.close();f=null;});
 const panel=page=>page.locator('[data-cos-start-here]');
 async function serviceHome(page){
@@ -21,7 +22,6 @@ async function fieldRoute(page){
   const unit={unit:'SPOTTER 247',customer:'Rock Creek',placement:'FIELD',cameras:[
    {id:11,camera:'SPOTTER 247 CAM 1',takenAt:taken,ok:true,why:'',thumb:'https://pictures.example/1.jpg',video:null},
    {id:12,camera:'SPOTTER 247 CAM 2',takenAt:null,ok:false,why:'The camera did not answer. Check its power and the router.',thumb:null,video:null}]};
-  if(b.action==='shelf')return route.fulfill({headers:h,json:{ok:true,ready:[{type:'Ranger',tag:'016',tested_by:'Victor Garcia',tested_at:'2026-12-30T15:00:00Z'}],waiting:[{type:'Spotter',tag:'253',needs:['SD card'],note:'cams 1 and 3'}]}});
   if(b.action==='units')return route.fulfill({headers:h,json:{ok:true,units:[{unit:'SPOTTER 247',customer:'Rock Creek',placement:'FIELD',cameras:2},{unit:'SPOTTER 264',customer:'Other',placement:'FIELD',cameras:4}]}});
   if(b.action==='unit')return route.fulfill({headers:h,json:{ok:true,...unit}});
   if(b.action==='pictures'){taken=new Date().toISOString();unit.cameras[0].takenAt=taken;return route.fulfill({headers:h,json:{ok:true,...unit,results:[{id:11,camera:'SPOTTER 247 CAM 1',ok:true,why:''},{id:12,camera:'SPOTTER 247 CAM 2',ok:false,why:'The camera did not answer. Check its power and the router.'}]}});}
@@ -29,28 +29,27 @@ async function fieldRoute(page){
  });
  return asked;
 }
-async function more(page,name){
- if((page.viewportSize()?.width||0)>900)return panel(page).getByRole('button',{name}).click(); // a desk shows each tool as a tile
- await panel(page).getByRole('button',{name:/More tools/}).click();
- await page.getByRole('dialog').getByRole('button',{name}).click();
-}
-
-test('Service sees the shelf in the shop, to look at only',async({page})=>{
+test('Service opens on Tech Check, with a switch to COS and back',async({page})=>{
  await serviceHome(page);const asked=await fieldRoute(page);
- await more(page,/Shelf in the shop/);
- const sheet=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Shelf in the shop'})});
- await expect(sheet).toContainText('1 unit tested and ready');
- await expect(sheet.getByRole('region',{name:'Ranger shelf'})).toContainText('Ranger 016');
- await expect(sheet.getByRole('region',{name:'Sniper shelf'})).toContainText('Nothing on this shelf right now');
- await expect(sheet.getByRole('region',{name:'Spotter shelf',exact:true})).toContainText('Needs SD card: cams 1 and 3');
- await expect(sheet.getByRole('button',{name:/Add|Transfer|Take off/})).toHaveCount(0);
- expect(asked).toEqual(['shelf']);expect(f.errors).toEqual([]);
+ const sw=panel(page).getByRole('group',{name:'Tech Check or COS'});
+ await expect(sw.getByRole('button',{name:'Tech Check'})).toHaveAttribute('aria-pressed','true');
+ await expect(panel(page).locator('[data-sh-tile]').first()).toBeVisible();
+ expect(asked).toEqual([]); // nothing is read from COS until the switch is pressed
+ await expect(panel(page).getByText(/Shelf in the shop/)).toHaveCount(0);
+ await sw.getByRole('button',{name:'COS'}).click();
+ await expect(sw.getByRole('button',{name:'COS'})).toHaveAttribute('aria-pressed','true');
+ await expect(panel(page).getByLabel('Find a unit')).toBeVisible();
+ await expect(panel(page).locator('[data-sh-tile]').first()).toBeHidden();
+ await sw.getByRole('button',{name:'Tech Check'}).click();
+ await expect(panel(page).locator('[data-sh-tile]').first()).toBeVisible();
+ await expect(panel(page).getByLabel('Find a unit')).toBeHidden();
+ expect(asked).toEqual(['units']);expect(f.errors).toEqual([]);
 });
 
 test('Service finds a unit, sees its last pictures and gets new ones',async({page})=>{
  await serviceHome(page);const asked=await fieldRoute(page);
- await more(page,/Unit pictures/);
- const sheet=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:'Unit pictures'})});
+ await panel(page).getByRole('group',{name:'Tech Check or COS'}).getByRole('button',{name:'COS'}).click();
+ const sheet=panel(page).getByRole('region',{name:'COS unit pictures'});
  await sheet.getByLabel('Find a unit').fill('247');
  await sheet.getByRole('button',{name:/SPOTTER 247/}).click();
  await expect(sheet.getByRole('heading',{name:'SPOTTER 247'})).toBeVisible();

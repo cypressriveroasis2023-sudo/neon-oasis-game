@@ -1,9 +1,9 @@
-// cos-field-view: what a Service tech can see of COS from Tech Check (James Martin, 31 Dec 2026: "i like the shelf, that
-// way they can see the units onsite so they dont guess"; "i would like them to be able to populate the latest pics also").
+// cos-field-view: what a Service tech can see of COS from Tech Check (James Martin, 31 Dec 2026: "i would like them
+// to be able to populate the latest pics also"; "no shelf but yes on the pics"): Unit pictures.
 // Owner, IT and Service, on their own sign-in. Read only, except Get new pictures, which asks cos-camera-wall for one new
 // picture of each camera of one unit, one camera at a time (cellular routers), with the camera cron secret; that is the same
 // read-only live-stream picture the Video Wall takes. No address, port, password or setting is ever returned or changed.
-// Actions: shelf | units | unit {unit} | pictures {unit}. verify_jwt off: the caller's sign-in is checked here.
+// Actions: units | unit {unit} | pictures {unit}. verify_jwt off: the caller's sign-in is checked here.
 import {plainError, readAsk, sameUnit, thumbPath, unitList, type WallRow} from './rules.ts';
 const URL_ = Deno.env.get('SUPABASE_URL') ?? '', SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', ANON = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const ORIGIN = 'https://cypressriveroasis2023-sudo.github.io';
@@ -64,7 +64,6 @@ if (import.meta.main) Deno.serve(async req => {
   const ask = readAsk(await req.json().catch(() => null));
   if (!ask) return reply({error: 'Unknown request.'}, 400);
   try {
-    if (ask.action === 'shelf') return reply({ok: true, ...(await rpc('cos_field_shelf_v1'))});
     if (ask.action === 'units') return reply({ok: true, units: unitList(await wallRows())});
     if (ask.action === 'unit') return reply({ok: true, ...(await unitView(ask.unit))});
     // Get new pictures: one unit, one camera at a time.
