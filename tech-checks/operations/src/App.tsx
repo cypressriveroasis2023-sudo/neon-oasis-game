@@ -55,6 +55,7 @@ import SimIdleDesk from './SimIdleDesk';
 import NewInstallDesk from './NewInstallDesk';
 import TextBlastDesk from './TextBlastDesk';
 import CosHealthDesk from './CosHealthDesk';
+import ScheduledDispatchDesk from './ScheduledDispatchDesk';
 import { workspaces as nav, itWorkspaces, workspaceGroups, workspaceLabel, workspaceGroup, canonicalWorkspace, isRetiredBusinessWorkspace, readWorkspaceRoute, workspaceHash, type WorkspaceRoute } from './workspaceNavigation';
 
 type Row = Record<string, any>;
@@ -95,6 +96,7 @@ const descriptions: Record<string,string> = {
   'New install':'Read the signed customer form, see what is missing, and put the prep job on a tech\u2019s phone.',
   'Text customers':'Pick a standard message and the sites, and text each person through Dialpad. People off the list are skipped.',
   'COS Health':'Every automatic job on the COS server: what ran on time, what is late, and the errors that came back.',
+  'Scheduled dispatch':'Review the day’s staff routes and full job closeout instructions before automatic texts are enabled.',
   'Camera Health':'Live camera status and existing diagnostics.',
   'Victron VRM':'Battery, solar and power dashboards for the connected Victron fleet.',
   'Tech Check':'IT and Service checklists, check assignments and technician access in one place.',
@@ -334,6 +336,7 @@ function OwnerApp() {
         :active==='New install'?<NewInstallDesk owner={session?.role==='Owner'}/>
         :active==='Text customers'?<TextBlastDesk owner={session?.role==='Owner'}/>
         :active==='COS Health'?<CosHealthDesk/>
+        :active==='Scheduled dispatch'?<ScheduledDispatchDesk owner={session?.role==='Owner'}/>
         :active==='InHand Routers'?<RouterWorkspace openMap={guardCurrent(unitId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,unitId}))}/>
         :active==='Victron VRM'?<VrmWorkspace canDiscover={!fleetOnly} initialUnit={heliosUnit} initialInstallationId={route.installationId} onSelectInstallation={guardCurrent(installationId=>setRouteLocation({workspace:'Victron VRM',jobId:'',detail:false,installationId},true))} onOpenCamera={guardCurrent(installationId=>setRouteLocation({workspace:'Fleet Dashboard',jobId:'',detail:false,installationId}))}/>
         :<section className='panel module operations-reference' aria-label={active+' workspace'}><h2>{active}</h2><p>This workspace remains available in AppDeploy COS Operations. Open the platform and select <b>{active}</b> from its navigation. AppDeploy may ask you to sign in separately.</p><a className='operations-reference-link' href={referenceUrl} target='_blank' rel='noopener noreferrer'>Open AppDeploy COS Operations ↗</a><p>Your existing IT and Service workspaces remain accessible here.</p><button className='secondary' onClick={()=>navigate('Today')}>Back to Overview</button></section>}</Fragment>}
