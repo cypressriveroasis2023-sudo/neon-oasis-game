@@ -5,6 +5,7 @@
 // Owner only. Phone: one column, big buttons. Desk: two columns.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './workDesk.css';
+import PoTrackerPreflightPanel from './PoTrackerPreflightPanel';
 import {answerDeskHelp, cancelDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
 
 type Tab = 'jobs' | 'pos';
@@ -118,6 +119,7 @@ export default function WorkDesk({owner}: {owner: boolean}) {
     </div>}
 
     {tab === 'pos' && <div className='wd-pane'>
+      <PoTrackerPreflightPanel owner={owner}/>
       {pos === null ? <p className='wd-quiet' role='status'>Reading PO requests…</p> : <>
         <h3 className='wd-h'>Waiting for you ({waiting.length})</h3>
         {!waiting.length ? <p className='wd-quiet'>No PO requests waiting.</p> : <ul className='wd-list'>{waiting.map(p => <li key={p.id} className='wd-card wd-help' data-po={p.id}>
