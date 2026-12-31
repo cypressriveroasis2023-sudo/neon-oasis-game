@@ -86,7 +86,7 @@ export function createHandler(d:Deps){
     const saved=await d.rpc('cos_camera_access_create_v1',{p_actor:actor,p_hash:await hash(token),p_kind:a.kind,p_product:a.productId,p_customer:a.customer,p_address:a.address});
     if(!record(saved)||typeof saved.id!=='string'||!UUID.test(saved.id)||typeof saved.expiresAt!=='string')return reply({error:'The invitation is not authorized, the placement changed, or the hourly limit was reached. Review before trying again.'},409);
     const link=d.origin+d.publicPath+'#'+token;
-    const sms='Hi! Please complete this secure form to request access to your cameras in the Alibi mobile app: '+link+' Our team will review your request. Welcome to Cameras Onsite!';
+    const sms='Hi! Request camera access in Alibi Vigilant Mobile 2 with this secure form: '+link+' We will review your request. Welcome to Cameras Onsite!';
     return reply({ok:true,id:saved.id,expiresAt:saved.expiresAt,kind:a.kind,link,sms});
    }
    if(a.action==='list'&&keys(a,['action'])){

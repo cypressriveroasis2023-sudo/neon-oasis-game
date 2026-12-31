@@ -37,6 +37,8 @@ async function mount(page){
    if(url.pathname===path)return route.fulfill({contentType:'text/html',body:fixture('camera-access-request/index.html')});
    if(url.pathname===path+'request.css')return route.fulfill({contentType:'text/css',body:fixture('camera-access-request/request.css')});
    if(url.pathname===path+'request.js')return route.fulfill({contentType:'application/javascript',body:fixture('camera-access-request/request.js')});
+   if(url.pathname===path.replace('request','guide'))return route.fulfill({contentType:'text/html',body:fixture('camera-access-guide/index.html')});
+   if(url.pathname===path.replace('request','guide')+'guide.css')return route.fulfill({contentType:'text/css',body:fixture('camera-access-guide/guide.css')});
    if(url.pathname.endsWith('/company-logo-poster.webp'))return route.fulfill({contentType:'image/webp',body:fixture('operations/dist/resources/company-logo-poster.webp')});
   }
   const headers={'access-control-allow-origin':url.pathname.endsWith('/cos-camera-access-intake')?(request.headers().origin||localOrigin):localOrigin,'access-control-allow-methods':'POST, OPTIONS','access-control-allow-headers':'authorization, content-type'};
@@ -64,6 +66,9 @@ test('Owner generates private test invitation, customer completes form, COS read
  const area=frame.getByRole('region',{name:'Camera access requests'});
  await expect(area).toBeVisible();
  await area.getByRole('button',{name:'Open camera access requests'}).click();
+ await area.getByRole('button',{name:'Prepare app upgrade notice'}).click();
+ const upgrade=await area.getByLabel('App upgrade text').inputValue();expect(upgrade.includes('use your existing login')).toBeTruthy();expect(upgrade.includes('/camera-access-guide/')).toBeTruthy();
+ await area.getByRole('button',{name:'Close app upgrade notice'}).click();
  await area.getByRole('button',{name:'Review invitation scope'}).click();
  await area.getByRole('button',{name:'Confirm: create private 72-hour link'}).click();
  const message=area.getByLabel('Welcome text');
@@ -75,7 +80,7 @@ test('Owner generates private test invitation, customer completes form, COS read
  // The public form is an independent top-level document, without authentication or customer roster data.
  await page.goto(link);
  await expect(page.getByRole('heading',{name:"Let's get you connected."})).toBeVisible();
- await expect(page.getByRole('img',{name:'Cameras Onsite'})).toBeVisible();
+ await expect(page.getByRole('img',{name:'Cameras Onsite'}).first()).toBeVisible();
  await expect(page.getByLabel('Full name')).toBeVisible();
  expect(new URL(page.url()).hash).toBe('');
  expect(await page.locator('img').evaluate(x=>x.naturalWidth)).toBeGreaterThan(1000);
@@ -103,11 +108,30 @@ test('Owner generates private test invitation, customer completes form, COS read
  await frame.getByRole('button',{name:'Open camera access requests'}).click();
  await frame.getByRole('button',{name:'Read saved requests'}).click();
  await expect(frame.getByText('Alex Fixture',{exact:true})).toBeVisible();
+ await expect(frame.getByRole('button',{name:'Prepare setup instructions text'})).toHaveCount(0);
  await expect(frame.getByText('alibi@example.invalid',{exact:true})).toBeVisible();
  await expect(frame.getByText('TEST • not a customer',{exact:true})).toBeVisible();
  await frame.getByRole('button',{name:'Mark paperwork reviewed'}).click();
  await frame.getByRole('button',{name:'Confirm reviewed'}).click();
  await expect(frame.getByText('Review status saved; no camera access was created.')).toBeVisible();
+ await frame.getByRole('button',{name:'Prepare setup instructions text'}).click();
+ const setup=await frame.getByLabel('Setup instructions text').inputValue();
+ expect(setup.startsWith('TEST ONLY:')).toBeTruthy();expect(setup.includes('Camera access is not yet confirmed.')).toBeTruthy();expect(setup.endsWith('Welcome to Cameras Onsite!')).toBeTruthy();
+ await expect(frame.getByText(/Access readiness requires authorized vendor share readback/)).toBeVisible();
+ if(shots)await page.screenshot({path:shots+'/setup-owner-'+info.project.name+'.png'});
+ await page.goto(setup.match(/https:\/\/\S+/)[0]);
+ await expect(page.getByRole('heading',{name:'Your cameras. Right on your phone.'})).toBeVisible();
+ await expect(page.getByRole('img',{name:'Cameras Onsite'}).first()).toBeVisible();
+ expect(await page.getByRole('img',{name:'Cameras Onsite'}).first().evaluate(x=>x.naturalWidth)).toBeGreaterThan(1000);
+ await expect(page.getByRole('link',{name:'iPhone / iPad App Store ↗'})).toHaveAttribute('href','https://apps.apple.com/us/app/alibi-vigilant-mobile-2/id6737204742');
+ await expect(page.getByRole('link',{name:'Android Google Play ↗'})).toHaveAttribute('href','https://play.google.com/store/apps/details?id=com.alibivigilantmobile2.mobile.phone');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+ await expect(page.getByText(/Never send your password or verification code/)).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Watch recorded video'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Open the sign-up screen'})).toBeVisible();
+ await expect(page.getByRole('link',{name:/Download or print the setup guide/})).toHaveAttribute('href','Cameras_Onsite_Camera_App_Setup_Guide.pdf');
+ if(shots)await page.screenshot({path:shots+'/setup-guide-'+info.project.name+'.png',fullPage:true});
+ if(shots&&info.project.name==='mobile-390')await page.pdf({path:shots+'/Cameras_Onsite_Camera_App_Setup_Guide.pdf',preferCSSPageSize:true,printBackground:true});
  expect(calls.filter(c=>c.name.endsWith('_submit_v1'))).toHaveLength(1);
  expect(calls.every(c=>!JSON.stringify(c.a).includes(token))).toBeTruthy();
  expect(other).toEqual([]);

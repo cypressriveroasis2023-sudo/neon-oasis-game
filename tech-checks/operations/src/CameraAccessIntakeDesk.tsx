@@ -2,6 +2,9 @@ import {useState} from 'react';
 import {readParentAccessToken} from './cosPowerAlarms';
 import './cameraAccessIntake.css';
 
+const setupGuide='https://cypressriveroasis2023-sudo.github.io/neon-oasis-game/tech-checks/camera-access-guide/';
+const upgradeText=`Hi! Alibi is retiring its original app. Install Alibi Vigilant Mobile 2 and use your existing login; your devices and settings carry over. Guide: ${setupGuide} Need help? Call 281-517-7600. Cameras Onsite`;
+const setupText=(test:boolean)=>`${test?'TEST ONLY: ':''}Hi! We received your camera access request. Here is your Alibi Vigilant Mobile 2 setup guide: ${setupGuide} Camera access is not yet confirmed. Welcome to Cameras Onsite!`;
 const endpoint='https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-camera-access-intake';
 type Scope={productId:string;unit:string;customer:string;address:string};
 type Invite={id:string;expiresAt:string;kind:string;link:string;sms:string};
@@ -25,6 +28,8 @@ export default function CameraAccessIntakeDesk({owner}:{owner:boolean}){
  const [invite,setInvite]=useState<Invite|null>(null),[rows,setRows]=useState<Row[]|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState('');
  const [unknownCreate,setUnknownCreate]=useState(false);
+ const [setupRow,setSetupRow]=useState('');
+ const [upgradeOpen,setUpgradeOpen]=useState(false);
  function change(next:'test'|'field'){setMode(next);setScope(null);setArmed(false);setInvite(null);setError('');}
  function guarded<T>(fn:()=>Promise<T>){if(busy)return;setBusy(true);setError('');setNotice('');void fn().catch(e=>setError(message(e))).finally(()=>setBusy(false));}
  async function readQueue(){setRows(null);const s=await call({action:'list'});if(!validRows(s.rows))throw new Error('COS returned an incomplete request queue.');setRows(s.rows);}
@@ -53,7 +58,11 @@ export default function CameraAccessIntakeDesk({owner}:{owner:boolean}){
   <h3>Camera access requests</h3>
   <p className='ord-note'>Create a private Alibi app signup link for a customer and read their completed form in COS. Nothing is sent or granted automatically.</p>
   {!open?<button type='button' className='secondary' onClick={()=>setOpen(true)}>Open camera access requests</button>:<>
-  <button type='button' className='secondary' onClick={()=>{setOpen(false);setInvite(null);setRows(null);setArmed(false);setConfirm('');}}>Close camera access requests</button>
+  <button type='button' className='secondary' onClick={()=>{setOpen(false);setInvite(null);setRows(null);setArmed(false);setConfirm('');setSetupRow('');setUpgradeOpen(false);}}>Close camera access requests</button>
+  {owner&&<div className='ca-invite'>
+   <h4>Existing customers: app upgrade notice</h4><p>For verified current customers who already use Alibi at an active site. No new access request or camera sharing is needed for the app upgrade.</p><button type='button' className='secondary' onClick={()=>setUpgradeOpen(!upgradeOpen)}>{upgradeOpen?'Close app upgrade notice':'Prepare app upgrade notice'}</button>
+   {upgradeOpen&&<div className='ca-ready'><label>App upgrade text<textarea readOnly rows={5} value={upgradeText}/></label><button type='button' className='secondary' disabled={busy} onClick={()=>guarded(async()=>{if(!navigator.clipboard?.writeText)throw new Error('Select and copy the displayed message manually.');await navigator.clipboard.writeText(upgradeText);setNotice('App upgrade text copied. No message sent.');})}>Copy app upgrade notice</button><a href={setupGuide} target='_blank' rel='noreferrer'>Preview customer guide ↗</a><p>Send only to verified existing Alibi customers. Never infer an account or recipient from equipment alone. Review the message and exact audience in the approved COS texting route; pilot first.</p></div>}
+  </div>}
   {owner&&<div className='ca-invite'>
    <h4>1. Prepare an invitation</h4>
    <label className='ca-mode'>Invitation type<select value={mode} disabled={busy||unknownCreate} onChange={e=>change(e.target.value as 'test'|'field')}><option value='test'>Owner test only (fictional / no camera access)</option><option value='field'>Actual customer site</option></select></label>
@@ -71,7 +80,7 @@ export default function CameraAccessIntakeDesk({owner}:{owner:boolean}){
     <label>Welcome text<textarea aria-label='Welcome text' readOnly rows={4} value={invite.sms}/></label>
     <button type='button' className='secondary' onClick={copy} disabled={busy}>Copy welcome text</button>
     <button type='button' className='secondary' onClick={()=>{setInvite(null);setScope(null);setArmed(false);}}>Prepare another invitation</button>
-    <p>Paste the copied welcome text into the existing approved COS text composer. For the first test use the owner's test-to-own-phone route. No recipient is chosen and no text sent here.</p>
+    <p>Paste the copied welcome text into the existing approved COS text composer. For internal pilot use only the approved recipient and fictional details. No recipient is chosen and no text sent here.</p>
    </div>}
   </div>}
   <div className='ca-queue'>
@@ -87,6 +96,8 @@ export default function CameraAccessIntakeDesk({owner}:{owner:boolean}){
      {r.kind==='field'&&<p>A#{r.productId} · {r.address} <b>{r.scopeCurrent?'Current source matches saved scope':'HOLD: site scope changed or is unverified'}</b></p>}
      {r.submittedAt&&<><dl><div><dt>Name</dt><dd>{r.fullName}</dd></div><div><dt>Claimed company</dt><dd>{r.company}</dd></div><div><dt>Claimed site</dt><dd>{r.site}</dd></div><div><dt>Email</dt><dd>{r.email}</dd></div><div><dt>Mobile</dt><dd>{r.mobile}</dd></div><div><dt>Alibi account?</dt><dd>{r.alibiStatus}</dd></div>{r.alibiEmail&&<div><dt>Alibi email</dt><dd>{r.alibiEmail}</dd></div>}</dl>
       <p>Submitted {date(r.submittedAt)} CT. Paperwork only; access is not approved or granted.</p>
+      {r.reviewedAt&&r.outcome==='reviewed'&&(r.kind==='test'||r.scopeCurrent)&&<div className='ca-ready'><strong>Setup instructions • camera access not verified</strong><p>Paperwork was reviewed, not the camera share. Send only after verifying the recipient. The guide contains no private site or camera information.</p><button type='button' className='secondary' onClick={()=>setSetupRow(setupRow===r.id?'':r.id)}>{setupRow===r.id?'Close setup text':'Prepare setup instructions text'}</button>{setupRow===r.id&&<><label>Setup instructions text<textarea readOnly rows={5} value={setupText(r.kind==='test')}/></label><button type='button' className='secondary' disabled={busy} onClick={()=>guarded(async()=>{if(!navigator.clipboard?.writeText)throw new Error('Select and copy the displayed message manually.');await navigator.clipboard.writeText(setupText(r.kind==='test'));setNotice('Setup instructions copied. No message sent. Verify recipient in approved COS text composer.');})}>Copy setup instructions</button><a href={setupGuide} target='_blank' rel='noreferrer'>Preview setup guide ↗</a></>}</div>}
+      <p className='ca-alert'>Access readiness requires authorized vendor share readback: correct account, exact cameras and approved permissions. No readiness message until verified.</p>
       {!r.reviewedAt&&<div className='ca-actions'><button type='button' className='secondary' disabled={busy} onClick={()=>action(r,'reviewed')}>{confirm===r.id+':reviewed'?'Confirm reviewed':'Mark paperwork reviewed'}</button><button type='button' className='secondary' disabled={busy} onClick={()=>action(r,'follow_up')}>{confirm===r.id+':follow_up'?'Confirm follow-up':'Needs follow-up'}</button></div>}
      </>}
      {owner&&!r.submittedAt&&!r.revokedAt&&Date.parse(r.expiresAt)>Date.now()&&<button type='button' className='secondary' disabled={busy} onClick={()=>action(r,'revoke')}>{confirm===r.id+':revoke'?'Confirm revoke unused link':'Revoke unused link'}</button>}
