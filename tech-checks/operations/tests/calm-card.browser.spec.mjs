@@ -36,3 +36,29 @@ test('a board redraw keeps the reader’s place on the open card', async ({page}
   expect(after.redrawn).toBe(true);
   expect(after.top).toBe(before);
 });
+
+// James, 30 Dec 2026 (screen recording): the card jumped while he scrolled. A background redraw waits until the scroll stops.
+test('a redraw waits while the reader is scrolling the card', async ({page}) => {
+  const {app} = await mountFleet(page, false, {cameraStatus: report});
+  const host = app.locator('.cos-board-host');
+  await expect(host).toBeVisible();
+  const opened = await inBoard(host, root => {
+    for (const kind of ['up', 'issues', 'unknown', 'down']) {
+      root.querySelector('#tiles .t-' + kind)?.click();
+      const row = [...root.querySelectorAll('#list .row')].find(item => /Sniper 193/i.test(item.querySelector('.name')?.textContent || ''));
+      if (row) { row.click(); return true; }
+    }
+    return false;
+  });
+  expect(opened).toBe(true);
+  await expect.poll(() => inBoard(host, root => !!root.querySelector('#panel .pbody'))).toBe(true);
+  const held = await inBoard(host, root => {
+    const sheet = root.getElementById('sheet');
+    root.querySelector('#panel .pbody').dataset.mark = 'old';
+    sheet.dispatchEvent(new WheelEvent('wheel', {deltaY: 40, bubbles: true, composed: true}));
+    root.getElementById('q').dispatchEvent(new Event('input'));
+    return root.querySelector('#panel .pbody')?.dataset.mark === 'old';
+  });
+  expect(held).toBe(true);
+  await expect.poll(() => inBoard(host, root => root.querySelector('#panel .pbody')?.dataset.mark !== 'old'), {timeout: 5000}).toBe(true);
+});
