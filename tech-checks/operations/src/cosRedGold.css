@@ -27,6 +27,8 @@ html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-here{border-c
   box-shadow:0 0 18px rgba(212,175,55,.35),inset 0 -2px 0 var(--crg-gold)!important}
 html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-here svg{color:var(--crg-gold-l)}
 html #root#root#root#root .operations-shell .cos-tray-tab.cos-tray-visiting{border-style:dashed!important}
+/* On a desk Home never scrolls out of the tray: the other tabs pass under it when a tool that is not pinned adds a tab. */
+@media(min-width:701px){html #root#root#root#root .operations-shell .cos-tray-tab:first-child{position:sticky;left:0;z-index:2;box-shadow:10px 0 12px -6px #000}}
 html #root#root#root#root .operations-shell .cos-tray-badge{min-width:22px;padding:1px 6px;border-radius:11px;background:var(--crg-red);color:#fff;font-size:12px;font-weight:700;text-align:center}
 html #root#root#root#root .operations-shell .cos-tray-link{flex:none!important;display:block!important;box-sizing:border-box;width:9px;height:9px;min-width:0;max-width:none!important;padding:0!important;margin:0!important;border:0!important;border-radius:50%;overflow:hidden;font-size:0!important;line-height:0;color:#0a0a0a!important;white-space:nowrap;background:var(--crg-green);box-shadow:0 0 8px var(--crg-green)}
 html #root#root#root#root .operations-shell .cos-tray-link-wait{background:var(--crg-gold);box-shadow:0 0 8px var(--crg-gold)}
@@ -50,7 +52,8 @@ html #root#root#root#root .operations-shell .cos-tray-panel h2{margin:0;font-siz
 html #root#root#root#root .operations-shell .cos-tray-panel-head p{margin:0;color:var(--crg-mute);flex:1 1 240px}
 html #root#root#root#root .operations-shell .cos-tray-search{display:flex;align-items:center;gap:8px;margin:0}
 html #root#root#root#root .operations-shell .cos-tray-search span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-html #root#root#root#root .operations-shell .cos-tray-search input{min-height:44px;width:min(280px,70vw);padding:0 14px;border-radius:12px;border:1px solid var(--crg-hair);background:#0b0b0b;color:#fff;font:inherit;font-size:16px}
+html #root#root#root#root .operations-shell .cos-tray-search input{min-height:44px;width:min(280px,70vw);padding:0 14px;border-radius:12px;border:1px solid var(--crg-hair)!important;background:#0b0b0b!important;color:#fff!important;font:inherit;font-size:16px}
+html #root#root#root#root .operations-shell .cos-tray-search input:focus{outline:2px solid var(--crg-gold)!important;outline-offset:1px;border-color:var(--crg-gold)!important;box-shadow:none!important}
 html #root#root#root#root .operations-shell .cos-tray-panel button{font:inherit;font-size:15px;letter-spacing:0!important;text-transform:none!important;cursor:pointer;margin:0;box-shadow:none!important}
 html #root#root#root#root .operations-shell .cos-tray-close,html #root#root#root#root .operations-shell .cos-tray-out{min-height:44px!important;padding:0 14px!important;border-radius:12px!important;border:1px solid var(--crg-hair)!important;background:transparent!important;color:#fff!important;font-weight:600!important;width:auto}
 html #root#root#root#root .operations-shell .cos-tray-note{margin:0;min-height:0;color:var(--crg-gold-l);font-weight:600}

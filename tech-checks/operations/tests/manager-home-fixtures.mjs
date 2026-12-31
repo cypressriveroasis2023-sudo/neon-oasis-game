@@ -30,7 +30,7 @@ export function answers({cases = [CASE], sd = sdReport(), sdStatus = 200, pos = 
     if (!['cos-sd-check', 'cos-investigations', 'holiday-cal', 'cos-fix-list', 'cos-work-desk', 'cos-text-blast', 'cos-down-alerts', 'cos-camera-wall', 'cos-nvr-pictures', 'cos-camera-pulse', 'cos-router-details'].includes(fn)) return false;
     if (route.request().method() === 'OPTIONS') { await route.fulfill({status: 204, headers}); return true; }
     const body = route.request().postDataJSON() || {};
-    const read = ['read', 'list', 'jobs', 'pos', 'replies', 'status', 'setup', 'recons', 'avigs', 'nvrs', 'trackers', 'updown'].includes(body.action);
+    const read = ['read', 'list', 'jobs', 'pos', 'replies', 'status', 'setup', 'recons', 'avigs', 'nvrs', 'trackers', 'updown', 'wep_health'].includes(body.action);
     if (!read) state.writes.push(fn + ':' + body.action);
     if (fn === 'cos-sd-check' && body.action === 'read') await route.fulfill(sdStatus === 200 ? {headers, json: sd} : {status: sdStatus, headers, json: {error: 'down'}});
     else if (fn === 'cos-investigations' && body.action === 'list') await route.fulfill({headers, json: {cases}});

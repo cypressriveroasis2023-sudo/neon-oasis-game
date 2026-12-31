@@ -94,7 +94,9 @@ test('a link that asks for the Fleet board still opens the Fleet board, with the
   await expect.poll(() => hash(frame)).toBe('#fleet-dashboard');
   await expect(tray(frame).getByRole('button', {name: 'Fleet', exact: true})).toHaveAttribute('aria-current', 'page');
   await expect(home(frame)).toHaveCount(0);
-  await expect(frame.locator('.crg-top img[alt="Cameras Onsite"]')).toBeVisible();
+  // The moving logo is in the tray at every width; the banner under it repeats the wordmark on a desk only (a phone has no room for two).
+  await expect(frame.locator('.cos-tray-brand')).toBeVisible();
+  await expect(frame.locator('.crg-top')).toBeVisible();
   await expect(frame.getByRole('region', {name: 'COS Fleet Dashboard', exact: true})).toBeVisible();
   expect(state.writes).toEqual([]);
 });
