@@ -544,8 +544,8 @@ test.describe('Manager phone stock navigation', () => {
     await openManager(frame, host, 'SIM drawer');
     await expect.poll(() => textOf(host,'mgSim')).toContain('What do you need to do with SIMs?');
     for (const [theme,background,foreground] of [
-      ['dark','rgb(29, 42, 59)','rgb(244, 247, 251)'],
-      ['light','rgb(248, 250, 252)','rgb(20, 40, 63)'],
+      ['dark','rgb(27, 26, 24)','rgb(249, 248, 246)'],
+      ['light','rgb(251, 250, 249)','rgb(25, 24, 23)'],
     ]) {
       await frame.locator('html').evaluate((root,theme) => { root.dataset.theme=theme; },theme);
       const visual = await inBoard(host, root => {
