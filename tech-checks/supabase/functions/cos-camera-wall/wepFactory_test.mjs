@@ -1,0 +1,11 @@
+import { factoryName, switchBody, onFactory, adminToken } from './wepFactory.ts';
+import assert from 'node:assert';
+const web={'SNIPER-179-COS-certificate.crt':true,'avigilon_edge_appliance.crt':false};
+assert.equal(factoryName(web),'avigilon_edge_appliance.crt');
+assert.deepEqual(switchBody(web,'avigilon_edge_appliance.crt'),[{type:'web',name:'avigilon_edge_appliance.crt',state:true},{type:'web',name:'SNIPER-179-COS-certificate.crt',state:false}]);
+assert.equal(onFactory(web,'avigilon_edge_appliance.crt'),false);
+assert.equal(onFactory({'avigilon_edge_appliance.crt':true,'COS_WEP.crt':false},'avigilon_edge_appliance.crt'),true);
+assert.equal(factoryName({'COS_WEP.crt':true,'Avigilon Edge Appliance':false}),'Avigilon Edge Appliance');
+assert.equal(factoryName({'COS_WEP.crt':true}),null);
+assert.equal(adminToken({token:'abcdefghijklmn'},null),'abcdefghijklmn');
+console.log('ok');

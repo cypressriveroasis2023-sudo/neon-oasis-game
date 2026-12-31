@@ -2,12 +2,12 @@
 /* Recorder video on the unit card, through the Avigilon Web Endpoint (James, 30 Dec 2026: "A" = build it into COS for
    Sniper 166 only). Each camera: its state, how far back it has recorded, a picture now, 6 seconds of live video and a
    recorded clip from a chosen time; and the recorder's events of the last 24 hours. It draws only. The reads go through
-   hooks.wep (Tech Check cos-camera-wall, action "wep": sign in, read, sign out, over the recorder's COS-signed certificate).
+   hooks.wep (Tech Check cos-camera-wall, action "wep": sign in, read, sign out, over the recorder's own factory certificate).
    Nothing is read until the section is opened, one request at a time (the recorder is on a cellular line), and the
    pictures and clips live only on this phone. Nothing here changes a recorder, a camera or monitoring.
-   A recorder that is not set up yet shows the Recorder certificate steps instead (James, 30 Dec 2026: "Yes"): open its
-   admin page, make a request there, give COS the request file, COS signs it for the address it has confirmed, the person
-   uploads the certificate in the admin page, and COS checks the recorder over it and switches Recorder video on. */
+   A recorder that is not set up yet shows one Turn on button (James, 31 Dec 2026): COS reads the recorder's own factory
+   certificate, reaches its video service over a connection that accepts only that certificate, and keeps its fingerprint.
+   The older five certificate steps are gone: a COS certificate on a recorder broke the customers' Avigilon app. */
 import {wepCardUnit} from '../avigilonWep';
 
 /* Recorder video is offered on every Avigilon unit (Sniper, CAM V); the server decides whether it is set up. */
@@ -21,7 +21,8 @@ export const WEP_CSS = `
 .wep .wep-state{font-size:12px;font-weight:800;padding:2px 9px;border-radius:999px;background:rgba(255,255,255,.08);color:#dad7cf}
 .wep .wep-state.ok{background:rgba(46,204,113,.18);color:#5fdc93}.wep .wep-state.bad{background:rgba(231,76,60,.2);color:#ff8a7d}
 .wep .wep-rec{font-size:13px;opacity:.85;margin:3px 0 8px}
-.wep .wep-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.wep .wep-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:6px}
+.wep>.wep-row:last-child,.wep>.wep-msg:last-child,.wep>.wep-ok:last-child{margin-bottom:14px}
 .wep .wep-row button{min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(212,175,55,.45);background:rgba(212,175,55,.14);color:#ffffff;font:inherit;font-weight:700;cursor:pointer}
 .wep .wep-row button:disabled{opacity:.5;cursor:default}
 .wep .wep-row input,.wep .wep-row select{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #8a6d1b;background:#131211;color:#ffffff;font:inherit}
@@ -29,22 +30,15 @@ export const WEP_CSS = `
 .wep .wep-out img,.wep .wep-out video{display:block;width:100%;max-height:60vh;border-radius:10px;background:#000;object-fit:contain}
 .wep .wep-cap{font-size:12.5px;opacity:.78;margin-top:4px}
 .wep .wep-msg{font-size:13.5px;color:#f2c14e;margin-top:6px}
-.wep .wep-ev{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:3px}
+.wep .wep-ev{list-style:none;margin-top:6px;margin-bottom:12px;padding:0;display:grid;gap:3px}
 .wep .wep-ev li{font-size:13.5px;font-variant-numeric:tabular-nums}
-.wep .wep-steps{list-style:none;margin-top:6px;margin-bottom:4px;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;counter-reset:ws}
-.wep .wep-steps>li{counter-increment:ws;position:relative;padding:10px 12px 10px 44px;border-radius:10px;background:rgba(255,255,255,.04);font-size:14px;line-height:1.45}
-.wep .wep-steps>li::before{content:counter(ws);position:absolute;left:12px;top:10px;width:22px;height:22px;border-radius:50%;background:#d4af37;color:#0a0a0a;font-weight:800;font-size:12.5px;display:grid;place-items:center}
-.wep .wep-steps>li.done::before{content:'\\2713';background:#1f9d55}
-.wep .wep-ip{font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
 .wep .wep-ok{font-size:13.5px;color:#5fdc93;margin-top:6px}
-.wep a.wep-link{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:10px;border:1px solid rgba(212,175,55,.45);background:rgba(212,175,55,.14);color:#fff;font-weight:700;text-decoration:none}
-.wep .wep-file{min-height:40px;width:100%;max-width:100%;min-width:0;color:#dad7cf;font:inherit}
+.wep .wep-row button.wep-go{min-height:48px;padding:10px 20px;border:0;background:var(--cos-gold-button,linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)) #d4af37;color:var(--cos-gold-button-ink,#0a0a0a);font-weight:800;font-size:15px}
 @media (max-width:560px){ .wep .wep-row button{flex:1 1 40%} .wep .wep-row input{flex:1 1 100%} }
 `;
 
 const TZ = 'America/Chicago';
 const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-US', {timeZone: TZ, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}); };
-const dayYear = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-US', {timeZone: TZ, month: 'short', day: 'numeric', year: 'numeric'}); };
 const day = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-US', {timeZone: TZ, month: 'short', day: 'numeric'}); };
 /* The value for a datetime-local box, one hour back, in the phone's own clock (the box reads and writes local time). */
 const localHourAgo = () => { const d = new Date(Date.now() - 3600e3); d.setSeconds(0, 0); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
@@ -63,10 +57,10 @@ const norm = k => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export function makeWep(dep){
   const {h, boldPaint, hooks} = dep;
   const S = {unit: '', cams: null, events: null, busy: '', tried: false, media: new Map(), pics: new Map(), msg: new Map(), at: new Map(), len: new Map()};
-  const C = {info: null, signed: null, msg: '', ok: '', copied: false};
+  const C = {msg: '', ok: ''};
   let redraw = null;
   const draw = () => redraw?.();
-  const reset = unit => { const urls = new Set([...S.media.values(), ...S.pics.values()].map(m => m?.url).filter(Boolean)); for (const u of urls) URL.revokeObjectURL(u); Object.assign(S, {unit, cams: null, events: null, busy: '', tried: false, media: new Map(), pics: new Map(), msg: new Map()}); Object.assign(C, {info: null, signed: null, msg: '', ok: '', copied: false}); };
+  const reset = unit => { const urls = new Set([...S.media.values(), ...S.pics.values()].map(m => m?.url).filter(Boolean)); for (const u of urls) URL.revokeObjectURL(u); Object.assign(S, {unit, cams: null, events: null, busy: '', tried: false, media: new Map(), pics: new Map(), msg: new Map()}); Object.assign(C, {msg: '', ok: ''}); };
   async function loadCams(force){
     if (S.busy || (S.cams && !force)) return;
     S.busy = 'cams'; draw();
@@ -99,58 +93,20 @@ export function makeWep(dep){
     S.events = await hooks.wep.events(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
     S.busy = ''; draw();
   }
-  async function certInfo(){
-    if (!hooks.wep.certInfo || S.busy) return;
-    S.busy = 'cert-info'; draw();
-    C.info = await hooks.wep.certInfo(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
-    S.busy = ''; draw();
-  }
-  async function certSign(file){
-    if (!file || S.busy) return;
-    if (file.size > 12000) { C.msg = 'That file is too big to be a certificate request. Choose the request file the recorder made.'; draw(); return; }
-    S.busy = 'cert-sign'; C.msg = ''; C.ok = ''; draw();
-    const text = await file.text().catch(() => '');
-    const r = await hooks.wep.certSign(S.unit, text).catch(() => ({ok: false, message: 'No connection.'}));
-    if (r.ok) C.signed = r; else C.msg = r.message;
-    S.busy = ''; draw();
-  }
-  function certSave(){
-    if (!C.signed) return;
-    const url = URL.createObjectURL(new Blob([C.signed.certPem], {type: 'application/x-x509-ca-cert'}));
-    const a = document.createElement('a'); a.href = url; a.download = C.signed.fileName; document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-  async function certCheck(){
-    if (S.busy) return;
-    S.busy = 'cert-check'; C.msg = ''; C.ok = ''; draw();
-    const r = await hooks.wep.certCheck(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
+  async function turnOn(){
+    if (!hooks.wep.turnOn || S.busy) return;
+    S.busy = 'turn-on'; C.msg = ''; C.ok = ''; draw();
+    const r = await hooks.wep.turnOn(S.unit).catch(() => ({ok: false, message: 'No connection.'}));
     S.busy = '';
-    if (r.ok) { C.ok = 'Set up. COS reached the recorder over its new certificate. Reading its cameras…'; S.cams = null; draw(); void loadCams(true); }
+    if (r.ok) { C.ok = 'On. COS reached the recorder over its own certificate. Reading its cameras…'; S.cams = null; draw(); void loadCams(true); }
     else { C.msg = r.message; draw(); }
   }
   function setupBody(){
-    const i = C.info, any = !!S.busy;
-    if (!hooks.wep.certInfo) return [h('p', {class: 'wep-msg', text: S.cams.message})];
-    if (!i || S.busy === 'cert-info') return [h('p', {class: 'wep-note', text: 'This recorder is not set up for Recorder video yet. Looking up its address…'})];
-    if (!i.ok) return [h('p', {class: 'wep-msg', text: i.message}), h('div', {class: 'wep-row'}, h('button', {type: 'button', disabled: any, onclick: () => void certInfo()}, 'Try again'))];
-    const copy = () => { navigator.clipboard?.writeText(i.ip).then(() => { C.copied = true; draw(); }, () => {}); };
+    if (!hooks.wep.turnOn) return [h('p', {class: 'wep-msg', text: S.cams.message})];
+    const going = S.busy === 'turn-on';
     return [
-      h('p', {class: 'wep-note', text: 'This recorder is not set up for Recorder video yet. Do this once, about 5 minutes. COS never signs in to the recorder\'s admin page or changes it; you install the certificate there yourself.'}),
-      i.issued ? h('p', {class: 'wep-note', text: 'COS already signed a certificate for this recorder on ' + day(i.issued.at) + '. If it is installed, skip to step 5.'}) : null,
-      h('ol', {class: 'wep-steps'},
-        h('li', null, h('div', {text: 'Open the recorder\'s admin page and sign in. Your browser will warn about the recorder\'s factory certificate this one time; continue to the page.'}),
-          h('div', {class: 'wep-row'}, h('a', {class: 'wep-link', href: i.adminUrl, target: '_blank', rel: 'noopener noreferrer'}, 'Open admin page'))),
-        h('li', null, h('div', null, 'Go to Certificates and make a new certificate request. For Common name use ', h('span', {class: 'wep-ip', text: i.ip}), '. Download the request file.'),
-          h('div', {class: 'wep-row'}, h('button', {type: 'button', onclick: copy}, C.copied ? 'Copied' : 'Copy ' + i.ip))),
-        h('li', {class: C.signed ? 'done' : ''}, h('div', {text: 'Give COS the request file. COS signs it for ' + i.ip + '.'}),
-          h('div', {class: 'wep-row'}, h('input', {type: 'file', class: 'wep-file', accept: '.csr,.pem,.req,.txt,text/plain', 'aria-label': 'Request file from the recorder', disabled: any,
-            onchange: e => void certSign(e.target.files?.[0])})),
-          S.busy === 'cert-sign' ? h('div', {class: 'wep-cap', text: 'Signing…'}) : null),
-        h('li', {class: C.signed ? '' : 'later'}, h('div', {text: 'Save the certificate, then upload it in the recorder\'s Certificates page and turn it on.'}),
-          h('div', {class: 'wep-row'}, h('button', {type: 'button', disabled: !C.signed, onclick: certSave}, 'Save certificate')),
-          C.signed ? h('div', {class: 'wep-cap', text: C.signed.fileName + ' · good until ' + dayYear(C.signed.notAfter)}) : null),
-        h('li', null, h('div', {text: 'Press Check. COS reaches the recorder over its new certificate and turns on Recorder video for this unit.'}),
-          h('div', {class: 'wep-row'}, h('button', {type: 'button', disabled: any, 'aria-busy': String(S.busy === 'cert-check'), onclick: () => void certCheck()}, S.busy === 'cert-check' ? 'Checking…' : 'Check the recorder')))),
+      h('p', {class: 'wep-note', text: 'Recorder video is not on for this recorder yet. Turn on takes about 10 seconds. COS only reads the recorder; nothing on it changes, so the customer\'s Avigilon app keeps working.'}),
+      h('div', {class: 'wep-row'}, h('button', {type: 'button', class: 'wep-go', disabled: !!S.busy, 'aria-busy': String(going), onclick: () => void turnOn()}, going ? 'Turning on…' : 'Turn on Recorder video')),
       C.msg ? h('div', {class: 'wep-msg', text: C.msg}) : null,
       C.ok ? h('div', {class: 'wep-ok', text: C.ok}) : null];
   }
@@ -201,7 +157,7 @@ export function makeWep(dep){
       let line = 'Open to read the recorder', body = [];
       if (S.busy === 'cams') { line = 'Reading…'; body = [h('p', {class: 'wep-note', text: 'Signing in to the recorder and listing its cameras…'})]; }
       else if (!a) body = [h('p', {class: 'wep-note', text: 'COS reads the recorder when the card opens.'})];
-      else if (!a.ok && a.notSetUp) { line = C.ok ? 'Set up' : 'Not set up yet'; if (!C.info && !S.busy) queueMicrotask(() => void certInfo()); body = setupBody(); }
+      else if (!a.ok && a.notSetUp) { line = C.ok ? 'On' : 'Not on yet'; body = setupBody(); }
       else if (!a.ok) { line = 'Could not be read'; body = [h('p', {class: 'wep-msg', text: a.message}), h('div', {class: 'wep-row'}, h('button', {type: 'button', onclick: () => void loadCams(true)}, 'Try again'))]; }
       else {
         const up = a.cameras.filter(c => wepCamWords(c).ok).length;

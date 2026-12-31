@@ -34,18 +34,20 @@ test('every Avigilon unit gets the section; others do not',()=>{
   assert.equal(card.wepCardOn({k:'SNIPER 193',u:{s:'a'}}),true);assert.equal(card.wepCardOn({k:'CAMV 008',u:{s:'a'}}),true);
   assert.equal(card.wepCardOn({k:'SPOTTER 250',u:{s:'v'}}),false);assert.equal(card.wepCardOn({k:'SNIPER 166'}),true);assert.equal(card.wepCardOn(null),false);
 });
-test('certificate client: a 404 means not set up; sign refuses a non-request file before sending; the certificate comes back as text only',async()=>{
-  const seen=[];
+test('turn on client: a 404 means not set up; Turn on asks for wep_pin, never a dry run, and shows the server\'s reason',async()=>{
+  const seen=[];let pass=false;
   const fake=async(url,init)=>{const b=JSON.parse(init.body);seen.push(b);
     if(b.op==='cameras')return new Response(JSON.stringify({ok:false,error:'This unit is not set up for the Avigilon Web Endpoint yet.'}),{status:404,headers:{'content-type':'application/json'}});
-    if(b.step==='info')return new Response(JSON.stringify({ok:true,unit:'SNIPER 193',ip:'203.0.113.65',adminUrl:'https://203.0.113.65',on:false,issued:null}),{headers:{'content-type':'application/json'}});
-    if(b.step==='sign')return new Response(JSON.stringify({ok:true,certPem:'-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n',fileName:'SNIPER-193-COS-certificate.crt',notAfter:'2029-04-04T00:00:00Z'}),{headers:{'content-type':'application/json'}});
-    if(b.step==='check')return new Response(JSON.stringify({ok:false,error:'The recorder is still showing its old certificate.'}),{headers:{'content-type':'application/json'}});
+    if(b.action==='wep_pin')return pass
+      ?new Response(JSON.stringify({ok:true,unit:'SNIPER 193',fingerprint:'ab'.repeat(32),health:'GOOD',replaced:false}),{headers:{'content-type':'application/json'}})
+      :new Response(JSON.stringify({ok:false,unit:'SNIPER 193',error:'This recorder is still on COS\'s certificate. Put its factory certificate back on first.'}),{status:409,headers:{'content-type':'application/json'}});
     return new Response('{}',{status:400});};
   const c=await client.wepCameras('SNIPER 193',fake,'tok');assert.equal(c.ok,false);assert.equal(c.notSetUp,true);
-  const i=await client.wepCertInfo('SNIPER 193',fake,'tok');assert.equal(i.ok,true);assert.equal(i.adminUrl,'https://203.0.113.65');assert.equal(seen.at(-1).action,'wep_cert');
-  const n=seen.length;assert.equal((await client.wepCertSign('SNIPER 193','hello',fake,'tok')).ok,false);assert.equal(seen.length,n);
-  const s=await client.wepCertSign('SNIPER 193','-----BEGIN CERTIFICATE REQUEST-----\nAAAA\n-----END CERTIFICATE REQUEST-----',fake,'tok');
-  assert.equal(s.ok,true);assert.equal(s.fileName,'SNIPER-193-COS-certificate.crt');assert.doesNotMatch(s.certPem,/PRIVATE/);
-  const k=await client.wepCertCheck('SNIPER 193',fake,'tok');assert.equal(k.ok,false);assert.match(k.message,/old certificate/);
+  const no=await client.wepTurnOn('SNIPER 193',fake,'tok');assert.equal(no.ok,false);assert.match(no.message,/factory certificate/);
+  assert.deepEqual(seen.at(-1),{action:'wep_pin',unit:'SNIPER 193'});
+  pass=true;const yes=await client.wepTurnOn('SNIPER 193',fake,'tok');assert.equal(yes.ok,true);assert.equal(yes.health,'GOOD');assert.equal('fingerprint' in yes,false);
+  const dry=await client.wepTurnOn('SNIPER 193',async()=>new Response(JSON.stringify({ok:true,dry:true,unit:'SNIPER 193',health:'GOOD'}),{headers:{'content-type':'application/json'}}),'tok');
+  assert.equal(dry.ok,false);
+  assert.equal((await client.wepTurnOn('SNIPER 193',fake,null)).ok,false);
+  for(const gone of ['wepCertInfo','wepCertSign','wepCertCheck'])assert.equal(gone in client,false,gone);
 });
