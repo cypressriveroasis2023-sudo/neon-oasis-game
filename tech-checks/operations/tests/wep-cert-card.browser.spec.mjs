@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
-// Recorder certificate on a Sniper's card (James, 30 Dec 2026: "Yes"): a recorder that is not set up shows five steps,
-// the request file is read on the phone and sent as text, the certificate comes back to save, and Check turns the
-// recorder's video on. Synthetic answers only: mountFleet blocks every other outside request.
+// Recorder video on a Sniper's card. A recorder that is not on yet shows one Turn on button (James, 31 Dec 2026: COS
+// trusts the recorder's own factory certificate; the five certificate steps are gone because a COS certificate on a
+// recorder broke the customers' Avigilon app). Synthetic answers only: mountFleet blocks every other outside request.
 import {test, expect} from '@playwright/test';
 import {mountFleet, fresh} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
@@ -13,22 +13,22 @@ const report = {contract: 'COS_STAR_UNIT_STATUS_V1', units: [unit], counts: coun
   feed: {provider: 'star4live', syncedAt: fresh, status: 'ok', enabled: true, fresh: true, ageMs: 1000},
   handEditsRead: true, otherSourcesRead: true, canEdit: true, refreshedAt: fresh, source: 'Star4Live'};
 const inBoard = (host, fn, value) => host.evaluate((element, [source, input]) => (0, eval)('(' + source + ')')(element.cosBoardRoot, input), [fn.toString(), value]);
-const CSR = '-----BEGIN CERTIFICATE REQUEST-----\nMIIBfake\n-----END CERTIFICATE REQUEST-----\n';
 
-test('a Sniper that is not set up walks through the five steps and turns Recorder video on', async ({page}) => {
+test('a Sniper that is not on yet shows one Turn on button, and it turns Recorder video on', async ({page}) => {
   const {app, state} = await mountFleet(page, false, {cameraStatus: report});
   const host = app.locator('.cos-board-host');
   await expect(host).toBeVisible();
-  const calls = []; let on = false;
+  const calls = []; let on = false, refuse = true;
   await page.route(/\/functions\/v1\/cos-camera-wall(\?|$)/, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers: cors});
     const b = route.request().postDataJSON(); calls.push(b);
     if (b.action === 'wep' && b.op === 'cameras') return on
       ? route.fulfill({status: 200, headers: cors, json: {ok: true, at: fresh, recorder: 'GOOD', cameras: [{id: 'CamA', name: '193 - Camera 1', state: 'CONNECTED', active: true, model: 'M', recordedFrom: fresh, recordedTo: fresh, motion: []}]}})
       : route.fulfill({status: 404, headers: cors, json: {ok: false, error: 'This unit is not set up for the Avigilon Web Endpoint yet.'}});
-    if (b.action === 'wep_cert' && b.step === 'info') return route.fulfill({status: 200, headers: cors, json: {ok: true, unit: 'SNIPER 193', ip: '203.0.113.65', adminUrl: 'https://203.0.113.65', on: false, issued: null}});
-    if (b.action === 'wep_cert' && b.step === 'sign') return route.fulfill({status: 200, headers: cors, json: {ok: true, certPem: '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n', fileName: 'SNIPER-193-COS-certificate.crt', notAfter: '2029-04-04T00:00:00Z'}});
-    if (b.action === 'wep_cert' && b.step === 'check') { on = true; return route.fulfill({status: 200, headers: cors, json: {ok: true, health: 'GOOD'}}); }
+    if (b.action === 'wep_pin') {
+      if (refuse) { refuse = false; return route.fulfill({status: 409, headers: cors, json: {ok: false, unit: 'SNIPER 193', error: 'COS has no current, confirmed address for this recorder. It may be offline.'}}); }
+      on = true; return route.fulfill({status: 200, headers: cors, json: {ok: true, unit: 'SNIPER 193', fingerprint: 'ab'.repeat(32), health: 'GOOD', replaced: false}});
+    }
     return route.fulfill({status: 403, headers: cors, json: {error: 'fixture'}});
   });
   const opened = await inBoard(host, root => {
@@ -43,27 +43,29 @@ test('a Sniper that is not set up walks through the five steps and turns Recorde
   await expect.poll(() => inBoard(host, root => !!root.querySelector('[aria-controls="cardWep"]'))).toBe(true);
   await inBoard(host, root => root.querySelector('[aria-controls="cardWep"]').click());
   const text = () => inBoard(host, root => root.querySelector('#cardWep')?.textContent || '');
-  await expect.poll(text).toContain('Not set up yet');
-  await expect.poll(text).toContain('Open admin page');
+  await expect.poll(text).toContain('Not on yet');
+  await expect.poll(text).toContain('Turn on Recorder video');
   const t = await text();
-  for (const words of ['about 5 minutes', 'never signs in', 'Common name', '203.0.113.65', 'Give COS the request file', 'Save certificate', 'Check the recorder']) expect(t, words).toContain(words);
-  expect(await inBoard(host, root => root.querySelector('#cardWep a.wep-link')?.getAttribute('href'))).toBe('https://203.0.113.65');
-  expect(await inBoard(host, root => root.querySelector('#cardWep a.wep-link')?.getAttribute('rel'))).toContain('noopener');
-  const fits = await inBoard(host, root => [...root.querySelectorAll('#cardWep .wep-steps>li')].every(li => li.getBoundingClientRect().right <= innerWidth + 1));
+  for (const words of ['about 10 seconds', 'nothing on it changes', 'Avigilon app keeps working']) expect(t, words).toContain(words);
+  for (const gone of ['Open admin page', 'Common name', 'request file', 'Save certificate', 'Check the recorder']) expect(t, gone).not.toContain(gone);
+  expect(await inBoard(host, root => root.querySelectorAll('#cardWep input, #cardWep a').length)).toBe(0);
+  const fits = await inBoard(host, root => { const box = root.querySelector('#cardWep').getBoundingClientRect(), b = root.querySelector('#cardWep .wep-go').getBoundingClientRect();
+    return b.right <= innerWidth + 1 && b.height >= 44 && b.left >= box.left + 12 && b.right <= box.right - 12 && b.bottom <= box.bottom - 10; });
   expect(fits).toBe(true);
-  await inBoard(host, (root, csr) => { const input = root.querySelector('#cardWep input[type=file]'); const dt = new DataTransfer();
-    dt.items.add(new File([csr], 'generated.csr', {type: 'text/plain'})); input.files = dt.files; input.dispatchEvent(new Event('change', {bubbles: true})); }, CSR);
-  await expect.poll(text).toContain('SNIPER-193-COS-certificate.crt');
-  expect(calls.find(c => c.step === 'sign')?.csr).toBe(CSR);
   if (process.env.SHOT_DIR) {
     const clip = await inBoard(host, root => { const el = root.querySelector('#cardWep'); el.scrollIntoView({block: 'start'});
       const r = el.getBoundingClientRect(), y = Math.max(0, r.y); return {x: Math.max(0, r.x), y, width: r.width, height: Math.min(r.height, innerHeight - y)}; });
-    await page.screenshot({path: `${process.env.SHOT_DIR}/wep-cert-${page.viewportSize().width}.png`, clip});
+    await page.screenshot({path: `${process.env.SHOT_DIR}/wep-turn-on-${page.viewportSize().width}.png`, clip});
   }
-  await inBoard(host, root => [...root.querySelectorAll('#cardWep button')].find(b => b.textContent === 'Check the recorder').click());
+  const press = () => inBoard(host, root => root.querySelector('#cardWep .wep-go').click());
+  await press();
+  await expect.poll(text).toContain('It may be offline');
+  expect(await text()).toContain('Turn on Recorder video');
+  await press();
   await expect.poll(text).toContain('193 - Camera 1');
   expect(await text()).toContain('1 of 1 cameras connected');
-  expect(calls.map(c => c.step || c.op)).toEqual(expect.arrayContaining(['cameras', 'info', 'sign', 'check']));
+  expect(calls.filter(c => c.action === 'wep_pin')).toEqual([{action: 'wep_pin', unit: 'SNIPER 193'}, {action: 'wep_pin', unit: 'SNIPER 193'}]);
+  expect(calls.some(c => c.action === 'wep_cert')).toBe(false);
   expect(state.errors).toEqual([]);
 });
 
