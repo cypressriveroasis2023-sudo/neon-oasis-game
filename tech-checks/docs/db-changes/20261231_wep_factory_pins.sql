@@ -1,6 +1,7 @@
 -- Tech Check. APPLIED 31 Dec 2026 ~22:53 UTC (4:53 PM CT) on James's "yes" (4:52 PM CT), migration cos_wep_factory_pins_v1.
 -- Checked after: both tables RLS on, 0 policies; both functions service_role only. Then wep_pin put 30 recorders on file
--- (30 different certificates, each reached over its pinned connection, health GOOD); SNIPER 321 was offline and has none.
+-- (30 different certificates, each reached over its pinned connection, health GOOD); SNIPER 321 was offline then. It came back ~5:04 PM CT, was switched to its factory certificate (wep_factory)
+-- and put on file at 5:50 PM CT: 31 of 31.
 -- COS trusts each recorder's OWN factory web certificate (James, 31 Dec 2026 4:09 PM CT: "build it that way where it trusts
 -- the certificate"; 4:25 PM CT: the Windows-computer fallback is "unaceptable. figure out what to do").
 -- One row per recorder: the SHA-256 of the exact certificate it presents. cos-camera-wall (wepPinned.ts) then accepts only
