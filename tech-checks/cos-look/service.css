@@ -86,3 +86,11 @@ html body #appView:has(:is(#view-svc,#view-it):not(.hidden))>.mobileTop button{b
 .cl-inline{color:#e2b544}
 html body #appView:has(:is(#view-svc,#view-it):not(.hidden))>.mobileTop :is(.hero,.accountbar,.cos-vision-brand){background:transparent!important;border-color:transparent!important;box-shadow:none!important}
 html body #appView:has(:is(#view-svc,#view-it):not(.hidden))>.mobileTop .pill{background:#0b0b0b!important;color:#e2b544!important;border:1px solid rgba(226,181,68,.4)!important}
+
+/* James 31 Dec 2026, phone photos: navy showed above and below Tech Check when the page was pulled past its ends, and the
+   page bounced. The whole page is black and does not rubber-band while a tech's Tech Check screen is up. */
+html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{background:#000!important;overscroll-behavior:none!important}
+html body #appView:has(:is(#view-svc,#view-it):not(.hidden)){min-height:100dvh!important;box-sizing:border-box}
+/* James 2:02 PM CT: no scroll bar down the side. The page still scrolls by finger, wheel and keys. */
+html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{scrollbar-width:none!important}
+html:has(#appView :is(#view-svc,#view-it):not(.hidden))::-webkit-scrollbar,html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
