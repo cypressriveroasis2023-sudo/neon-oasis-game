@@ -62,7 +62,7 @@ const ALLOWED_ORIGIN=Deno.env.get('COS_PO_PREFLIGHT_ALLOWED_ORIGIN')??'';
 Deno.serve(async req=>{
  const origin=req.headers.get('origin');
  if(origin&&(origin!==ALLOWED_ORIGIN||!/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?$/.test(ALLOWED_ORIGIN)))return new Response(null,{status:403,headers:{'Cache-Control':'no-store'}});
- const cors=origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin',
+ const cors:Record<string,string>=origin?{'Access-Control-Allow-Origin':origin,'Vary':'Origin',
   'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info'}:{};
  if(req.method==='OPTIONS')return new Response(null,{status:origin?204:405,headers:{...cors,'Cache-Control':'no-store'}});
  const result=await handler(req);
