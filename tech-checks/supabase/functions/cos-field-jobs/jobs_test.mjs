@@ -3,49 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gearFor, isPickup, jobFromRoute, jobView, mhelpNote, numberMatch, planFor, checkDone } from './rules.ts';
-import { handle } from './jobs.ts';
 
-const U = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const OWNER = { id: U(1), role: 'owner', name: 'Synthetic Owner' }, IT = { id: U(2), role: 'it', name: 'Synthetic IT' };
-const TECH = { id: U(3), role: 'service', name: 'Alex Tech' }, OTHER = { id: U(4), role: 'service', name: 'Other Tech' };
-const MON = Date.parse('2027-01-04T18:30:00Z');
-const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 7)]).toString('base64');
-const ROUTE = [
-  { start: '2027-01-04T14:30:00Z', tech: 'Alex Tech', site: 'Synthetic Water Plant', customer: 'Synthetic Utility', job: 'Pick-Up', stage: 'open', place: null, ticket: '90001', ticketStatus: 'open', hold: false, address: '100 Example Rd, Houston, TX 77000', title: 'Pick up Spotter 901', notes: ['Pick up equipment. They are done.'] },
-  { start: '2027-01-04T18:30:00Z', tech: 'Alex Tech', site: 'Synthetic Yard', customer: 'Synthetic Builder', job: 'Service Call', stage: 'open', place: null, ticket: '90002', ticketStatus: 'open', hold: false, address: '5 Other St, Houston, TX', title: 'Camera 2 down', notes: [] },
-  { start: '2027-01-04T20:00:00Z', tech: 'Alex Tech', site: 'Held Site', customer: 'Held Co', job: 'Pick-Up', stage: 'open', place: null, ticket: '90003', ticketStatus: 'open', hold: true, address: '9 Hold Ln, Houston, TX', title: 'ON HOLD pick up', notes: [] },
-  { start: '2027-01-04T15:00:00Z', tech: 'Other Tech', site: 'Elsewhere', customer: 'Elsewhere Co', job: 'Pick-Up', stage: 'open', place: null, ticket: '90004', ticketStatus: 'open', hold: false, address: '1 Far Rd, Houston, TX', title: 'Pick up Ranger 902', notes: [] },
-];
-const UNITS = [
-  { unit: 'SPOTTER 901', customer: 'Synthetic Utility', address: '100 Example Rd, Houston, TX 77000', a: '9000001' },
-  { unit: 'SOLAR STAND 902', customer: 'Synthetic Utility', address: '100 Example Rd, Houston, TX 77000', a: '9000002' },
-  { unit: 'SPOTTER 903', customer: 'Someone Else', address: '77 Nowhere Blvd, Houston, TX', a: '9000003' },
-];
+import { U, OWNER, IT, TECH, OTHER, MON, JPEG, ROUTE, UNITS, world } from './fake_world.mjs';
 
-function world({ on = [TECH.id], routeFails = false } = {}) {
-  const t = { jobs: [], steps: [], sync: new Map(), saved: [], routeCalls: 0 };
-  let seq = 100;
-  const store = {
-    techOn: async id => on.includes(id),
-    sync: async (tech, day) => t.sync.get(tech + day) ?? null,
-    saveSync: async (tech, day, s) => { t.sync.set(tech + day, s); },
-    putJobs: async rows => { for (const r of rows) { const had = t.jobs.find(j => j.day === r.day && j.ticket === r.ticket && j.tech_id === r.tech_id); if (!had) t.jobs.push({ id: U(++seq), status: 'assigned', arrived_at: null, finished_at: null, tech_note: '', back_note: '', decided_at: null, decided_by: null, drive_folder: null, ...r }); else if (had.status === 'assigned') Object.assign(had, r); } },
-    techJobs: async (tech, day) => t.jobs.filter(j => j.tech_id === tech && (j.day === day || ['on_site', 'sent_back'].includes(j.status))),
-    ownerJobs: async () => [...t.jobs],
-    job: async id => t.jobs.find(j => j.id === id) ?? null,
-    setJob: async (id, patch, from) => { const j = t.jobs.find(x => x.id === id); if (!j || !from.includes(j.status)) return false; Object.assign(j, patch); return true; },
-    steps: async ids => t.steps.filter(s => ids.includes(s.job_id)).map(s => ({ ...s, photos: [...s.photos] })),
-    putStep: async row => { const i = t.steps.findIndex(s => s.job_id === row.job_id && s.key === row.key); if (i >= 0) t.steps[i] = row; else t.steps.push(row); },
-    units: async () => UNITS,
-  };
-  const out = {
-    route: async () => { t.routeCalls++; if (routeFails) throw new Error('mhelp'); return ROUTE; },
-    save: async (folder, folderName, fileName, jpeg) => { const id = 'drivefile' + String(t.saved.length + 1).padStart(6, '0'); t.saved.push({ id, folderName, fileName, bytes: jpeg.length }); return { folder: folder ?? 'drivefolder000001', id }; },
-    read: async id => { if (!t.saved.some(s => s.id === id)) throw new Error('none'); return Uint8Array.from([0xff, 0xd8, 0xff, 1, 2, 3]); },
-  };
-  const call = (who, body, now = MON) => handle(store, out, who, body, now);
-  return { t, call };
-}
 const ok = async p => { const r = await p; assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const no = async (p, status, words) => { const r = await p; assert.equal(r.status, status, JSON.stringify(r.body)); if (words) assert.match(String(r.body.error), words); };
 

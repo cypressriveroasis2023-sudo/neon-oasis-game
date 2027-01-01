@@ -9,11 +9,12 @@ import {caseSteps} from './investigations/caseTools';
 import {sdIssues, sdRows, sdNightsText, type SdIssueUnit} from './sdReport';
 import type {SdReport} from './sdCards';
 import type {Schedule} from './mhelpSchedule';
+import type {FieldJob} from './fieldJobs';
 
 export type HomeGroup = 'you' | 'stuck' | 'down' | 'team';
 export type HomeFilter = 'all' | HomeGroup | 'fixed';
 export type HomeStep = {label: string; state: 'done' | 'now' | 'stop' | 'todo'};
-export type HomeAct = {kind: 'unit'; unit: string} | {kind: 'go'; go: TodayGo} | {kind: 'text'; title: string; text: string};
+export type HomeAct = {kind: 'unit'; unit: string} | {kind: 'go'; go: TodayGo} | {kind: 'text'; title: string; text: string} | {kind: 'job'; id: string};
 export type HomeCard = {id: string; group: HomeGroup; title: string; where: string; pill: string; tag: string; steps: HomeStep[]; detail: string; todo: string;
   primary: {label: string; act: HomeAct} | null; second: {label: string; act: HomeAct} | null};
 export type HomeFixed = {unit: string; note: string};
@@ -21,7 +22,8 @@ export type Home = {
   cards: HomeCard[]; counts: Record<HomeFilter, number>; fixed: HomeFixed[]; fixedCameras: number; working: string[];
   facts: TodayTile[]; good: TodayRow[]; unread: string[]; downKnown: boolean; sdDay: string | null; line: string;
 };
-export type HomeSources = {src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null};
+export type HomeSources = {src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null;
+  /** Field jobs in COS (cos-field-jobs). null = could not be read, undefined = not there for this sign-in. */ jobs?: FieldJob[] | null};
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
 const centralDay = (now: number) => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'}).format(now);
@@ -61,8 +63,23 @@ function stuckCard(u: SdIssueUnit): HomeCard {
     second: {label: 'Open unit', act: {kind: 'unit', unit: u.unit}}};
 }
 
+/** A field job as a Home card: one waiting for his review is his to answer; one still out is the team's. */
+export function jobCard(j: FieldJob): HomeCard | null {
+  if (j.status === 'approved') return null;
+  const review = j.status === 'review', at = j.status === 'assigned' ? 0 : j.status === 'review' ? 3 : j.tally.left ? 1 : 2;
+  const steps: HomeStep[] = ['Assigned', 'On site', 'Proof in', 'Your review'].map((label, i) => ({label, state: i < at ? 'done' : i === at ? 'now' : 'todo'}));
+  const sofar = `${j.tally.done + j.tally.skipped} of ${j.tally.total} steps`;
+  const unit = j.gear[0] || '';
+  return {id: 'job:' + j.id, group: review ? 'you' : 'team', title: `${j.kindWord}: ${j.site}`, where: [j.tech, 'Ticket #' + j.ticket, unit].filter(Boolean).join(' \u00b7 '),
+    pill: review ? 'Ready for your review' : j.status === 'sent_back' ? 'Sent back' : j.status === 'on_site' ? 'On site' : 'Not started',
+    tag: j.tally.skipped ? j.tally.skipped + ' skipped' : j.flags.length ? j.flags.length + ' to look at' : '', steps,
+    detail: review ? [j.verdict, ...j.flags].join(' ') : j.status === 'sent_back' ? `You sent it back: "${j.backNote}"` : j.status === 'on_site' ? `There since ${j.arrived}. ${sofar}.` : j.start ? 'About ' + j.start + '.' : '',
+    todo: review ? 'Look it over, then approve it or send it back.' : '',
+    primary: {label: review ? 'Review' : 'See it', act: {kind: 'job', id: j.id}}, second: unit ? {label: 'Open unit', act: {kind: 'unit', unit}} : null};
+}
+
 /** Everything for the screen. `now` and the sources are handed in, so the same inputs always give the same Home. */
-export function managerHome({src, sd}: HomeSources, now = Date.now()): Home {
+export function managerHome({src, sd, jobs}: HomeSources, now = Date.now()): Home {
   const today = managerToday(src, now);
   const cards: HomeCard[] = [], good: TodayRow[] = [];
   const unread = today.unread.filter(u => !u.startsWith('Fleet board'));
@@ -74,6 +91,17 @@ export function managerHome({src, sd}: HomeSources, now = Date.now()): Home {
     const yours = YOURS.test(row.id);
     cards.push({id: row.id, group: yours ? 'you' : 'team', title: row.title, where: '', pill: yours ? 'Waiting on you' : row.tone === 'bad' ? 'Needs you today' : 'Today',
       tag: '', steps: yours ? yourSteps(row, src) : [], detail: row.detail, todo: row.todo, primary: {label: row.button, act: {kind: 'go', go: row.go}}, second: null});
+  }
+
+  // Field jobs in COS: the ones waiting for his review first, then the ones still out; approved today is good to know.
+  if (jobs === null) unread.push('Field jobs');
+  else if (jobs) {
+    const rank = (j: FieldJob) => j.status === 'review' ? 0 : j.status === 'sent_back' ? 1 : j.status === 'on_site' ? 2 : 3;
+    for (const j of [...jobs].sort((a, b) => rank(a) - rank(b))) {
+      const card = jobCard(j);
+      if (card && (j.status !== 'assigned' || j.day === centralDay(now))) cards.push(card);
+      else if (j.status === 'approved' && j.day === centralDay(now)) good.push({id: 'job:' + j.id, tone: 'info', title: `${j.kindWord} closed: ${j.site}`, detail: `${j.tech} \u00b7 #${j.ticket} \u00b7 approved ${j.decided}`, todo: '', button: '', go: {}});
+    }
   }
 
   // COS tried and could not fix: the SD check's own "somebody needs to physically look at this unit" units.

@@ -24,19 +24,21 @@ export const sdReport = () => ({day: '2026-10-05', checkedAt: fresh, mailed: tru
 export const CASE = {id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'Fixture gate case', revision: 2, status: 'needs_input', stage: 'Waiting', progress: 5, created_at: ago(5), updated_at: ago(4), question: 'Which gate?'};
 
 /** Answers for Home's reads. `state.writes` collects anything that was not a plain read: there must be none. */
-export function answers({cases = [CASE], sd = sdReport(), sdStatus = 200, pos = [], state = {writes: []}} = {}) {
+export function answers({cases = [CASE], sd = sdReport(), sdStatus = 200, pos = [], fieldJobs = null, state = {writes: []}} = {}) {
   const extra = async (route, url, headers) => {
     const fn = url.pathname.split('/functions/v1/')[1] || '';
-    if (!['cos-sd-check', 'cos-investigations', 'holiday-cal', 'cos-fix-list', 'cos-work-desk', 'cos-text-blast', 'cos-down-alerts', 'cos-camera-wall', 'cos-nvr-pictures', 'cos-camera-pulse', 'cos-router-details'].includes(fn)) return false;
+    if (!['cos-sd-check', 'cos-investigations', 'holiday-cal', 'cos-fix-list', 'cos-work-desk', 'cos-text-blast', 'cos-down-alerts', 'cos-camera-wall', 'cos-nvr-pictures', 'cos-camera-pulse', 'cos-router-details', 'cos-field-jobs'].includes(fn)) return false;
     if (route.request().method() === 'OPTIONS') { await route.fulfill({status: 204, headers}); return true; }
     const body = route.request().postDataJSON() || {};
-    const read = ['read', 'list', 'jobs', 'pos', 'replies', 'status', 'setup', 'recons', 'avigs', 'nvrs', 'trackers', 'updown', 'wep_health'].includes(body.action);
+    const read = ['read', 'list', 'jobs', 'pos', 'replies', 'status', 'setup', 'recons', 'avigs', 'nvrs', 'trackers', 'updown', 'wep_health', 'unit_swaps'].includes(body.action);
     if (!read) state.writes.push(fn + ':' + body.action);
     if (fn === 'cos-sd-check' && body.action === 'read') await route.fulfill(sdStatus === 200 ? {headers, json: sd} : {status: sdStatus, headers, json: {error: 'down'}});
     else if (fn === 'cos-investigations' && body.action === 'list') await route.fulfill({headers, json: {cases}});
     else if (fn === 'holiday-cal' && body.action === 'list') await route.fulfill({headers, json: {ok: true, today: '2026-10-06', holidays: []}});
     else if (fn === 'cos-fix-list') await route.fulfill({headers, json: {contract: 'COS_FIX_LIST_V1', mhelpHolds: [], recent: []}});
     else if (fn === 'cos-work-desk') await route.fulfill({headers, json: body.action === 'jobs' ? {ok: true, today: '2026-10-06', role: 'owner', jobs: [], techs: []} : {ok: true, role: 'owner', pos}});
+    // Field jobs: not there (404) unless a test hands in its own answerer.
+    else if (fn === 'cos-field-jobs' && fieldJobs) { const r = await fieldJobs(body); await route.fulfill({status: r.status, headers, json: r.body}); }
     else await route.fulfill({status: 404, headers, json: {}});
     return true;
   };
