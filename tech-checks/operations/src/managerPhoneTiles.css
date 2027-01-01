@@ -2,9 +2,9 @@
    (tech-checks/start-here/style.css): two across, the job's own icon with its colour lit behind it.
    Looks only. The colour is the tile's, never a status. */
 #root#root .operations-shell .manager-phone{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:44rem;padding:16px 14px 18px;border-radius:22px;
-  border:1px solid rgba(47,211,166,.26);background:radial-gradient(120% 70% at 0% 0%,rgba(47,211,166,.12),transparent 60%),linear-gradient(180deg,#100f0e,#090909)}
+  border:1px solid rgba(212,175,55,.30);background:radial-gradient(120% 70% at 0% 0%,rgba(212,175,55,.10),transparent 60%),linear-gradient(180deg,#100f0e,#090909)}
 #root#root .operations-shell .manager-phone > :not(.manager-phone-tile){grid-column:1/-1}
-#root#root .operations-shell .manager-phone .manager-phone-kicker{margin:2px 0 -6px;font:800 12.5px/1 system-ui,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#7fe8c8}
+#root#root .operations-shell .manager-phone .manager-phone-kicker{margin:2px 0 -6px;font:800 12.5px/1 system-ui,Arial,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#f2d680}
 #root#root .operations-shell .manager-phone h2{margin:0 0 4px;font:850 clamp(1.55rem,6.6vw,2.05rem)/1.12 system-ui,Arial,sans-serif;letter-spacing:-.01em;color:#f9f8f7}
 #root#root .operations-shell .manager-phone :is(p,div[role='alert'] p){color:#dddad2}
 #root#root .operations-shell .manager-phone .cos-view-as-switch{margin:0 0 4px}

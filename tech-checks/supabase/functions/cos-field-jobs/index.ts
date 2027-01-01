@@ -5,7 +5,7 @@
 // schedule through Operations cos-route-read, and photo files in the Operations Manager's Google Drive, folder
 // "COS Job Photos". It writes nothing to mHelp, sends no text or email, and never touches a camera.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { isId, type JobRow, type StepRow } from './rules.ts';
+import { isId, type AskRow, type DayRaw, type JobRow, type StepRow } from './rules.ts';
 import { handle, type Out, type Store, type Who } from './jobs.ts';
 import type { Unit } from './route.ts';
 
@@ -44,14 +44,18 @@ function storeOf(db: Db): Store {
         else if (had.status === 'assigned') must(await db.from('cos_field_jobs').update(r).eq('id', had.id).eq('status', 'assigned'));
       }
     },
-    // Today's jobs, and any older one still open or sent back.
-    techJobs: async (tech, day) => must(await db.from('cos_field_jobs').select(JOB).eq('tech_id', tech).or(`day.eq.${day},status.in.(on_site,sent_back)`).order('day').order('position').limit(40)) as JobRow[],
+    techJobs: async (tech, since) => must(await db.from('cos_field_jobs').select(JOB).eq('tech_id', tech).or(`day.gte.${since},status.in.(on_site,sent_back)`).order('day').order('position').limit(80)) as JobRow[],
     ownerJobs: async since => must(await db.from('cos_field_jobs').select(JOB).or(`day.gte.${since},status.in.(on_site,review,sent_back)`).order('day', { ascending: false }).order('position').limit(200)) as JobRow[],
     job: async id => must(await db.from('cos_field_jobs').select(JOB).eq('id', id).maybeSingle()) as JobRow | null,
     setJob: async (id, patch, from) => (must(await db.from('cos_field_jobs').update(patch).eq('id', id).in('status', from).select('id')) as unknown[]).length > 0,
     steps: async ids => ids.length ? must(await db.from('cos_field_job_steps').select('job_id, key, state, at, reason, note, value, photos').in('job_id', ids).limit(4000)) as StepRow[] : [],
     putStep: async row => { must(await db.from('cos_field_job_steps').upsert(row, { onConflict: 'job_id,key' })); },
     units: async () => { const d = must(await db.rpc('cos_route_units_v1')); return Array.isArray(d) ? d as Unit[] : []; },
+    day: async (tech, day) => { const d = must(await db.rpc('cos_my_day_v1', { p_tech: tech, p_day: day })) as DayRaw | null; if (!d || !Array.isArray(d.take_in) || !Array.isArray(d.returned)) throw new Error('day'); return d; },
+    // Before the asks table is there the jobs still read: no asks, rather than no jobs.
+    asks: async ids => { if (!ids.length) return []; const r = await db.from('cos_field_job_asks').select('id, job_id, kind, text, by_id, at, answer, answered_at').in('job_id', ids).limit(2000); return r.error ? [] : r.data as AskRow[]; },
+    addAsk: async row => { must(await db.from('cos_field_job_asks').insert(row)); },
+    answerAsk: async (id, answer, by, at) => (must(await db.from('cos_field_job_asks').update({ answer, answered_at: at, answered_by: by }).eq('id', id).is('answered_at', null).select('id')) as unknown[]).length > 0,
   };
 }
 

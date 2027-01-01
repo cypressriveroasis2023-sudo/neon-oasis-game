@@ -4,7 +4,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import './fieldJobs.css';
-import {approveFieldJob, fieldJobDetail, fieldJobPhoto, firstName, sendBackFieldJob, type FieldJob} from './fieldJobs';
+import {answerFieldAsk, approveFieldJob, fieldJobDetail, fieldJobPhoto, firstName, sendBackFieldJob, type FieldJob} from './fieldJobs';
 
 export default function FieldJobReview({id, onClose, onChanged}: {id: string; onClose: () => void; onChanged?: () => void}) {
   const [job, setJob] = useState<FieldJob | null>(null);
@@ -14,6 +14,7 @@ export default function FieldJobReview({id, onClose, onChanged}: {id: string; on
   const [busy, setBusy] = useState(false);
   const [back, setBack] = useState<string | null>(null);
   const [pics, setPics] = useState<Record<string, string | null>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const gen = useRef(0);
 
   const load = useCallback(async () => {
@@ -44,6 +45,15 @@ export default function FieldJobReview({id, onClose, onChanged}: {id: string; on
     setJob(a.data.job); setBack(null);
     if (what === 'approve') { setCopy((a.data as {copy?: string}).copy || ''); setSaid('Approved and closed in COS.'); }
     else setSaid('Sent back to ' + firstName(a.data.job.tech) + '. It is on My jobs with your note.');
+    onChanged?.();
+  };
+  const answer = async (ask: string) => {
+    if (busy || !job) return;
+    setBusy(true); setError(''); setSaid('');
+    const a = await answerFieldAsk(job.id, ask, answers[ask] || '');
+    setBusy(false);
+    if (!a.ok) { setError(a.error); return; }
+    setJob(a.data.job); setSaid('Answer sent. ' + firstName(a.data.job.tech) + ' sees it on the job.');
     onChanged?.();
   };
   const copyNote = async () => { try { await navigator.clipboard.writeText(copy); setSaid('Copied. Paste it into ticket #' + job?.ticket + ' in mHelp.'); } catch { setSaid('Could not copy. Select the text below and copy it.'); } };
@@ -97,6 +107,17 @@ export default function FieldJobReview({id, onClose, onChanged}: {id: string; on
               <figcaption>{s.short}{s.photos.length > 1 ? ' ' + (i + 1) : ''}</figcaption></figure>))}</div> : <p className='fjr-quiet'>No photo has been saved yet.</p>}
             {job.folder && <a className='fjr-plain' href={job.folder} target='_blank' rel='noopener noreferrer'>Open the photos in Drive</a>}
           </div>
+          {(job.asks ?? []).length > 0 && <div>
+            <h3>{who} asked</h3>
+            {(job.asks ?? []).map(a => <div className='fjr-box fjr-ask' key={a.id}>
+              <span className='fjr-eye'>{a.kindWord} {'\u00b7'} {a.time}</span>
+              <p className='fjr-note'>{a.text}</p>
+              {a.answer ? <p className='fjr-quiet'>You answered{a.answered ? ' ' + a.answered : ''}: {a.answer}</p> : <>
+                <textarea aria-label={'Answer ' + who} maxLength={1000} value={answers[a.id] || ''} onChange={ev => setAnswers(m => ({...m, [a.id]: ev.target.value}))} placeholder={'Your answer to ' + who}/>
+                <button type='button' className='fjr-gold' style={{marginTop: 10}} disabled={busy} onClick={() => void answer(a.id)}>Send answer</button>
+              </>}
+            </div>)}
+          </div>}
           {job.techNote && <div><h3>{who}{'\u2019'}s note</h3><div className='fjr-box fjr-note'>{job.techNote}</div></div>}
           <div>
             <h3>COS does not check this</h3>

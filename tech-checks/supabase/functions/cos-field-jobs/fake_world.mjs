@@ -20,21 +20,25 @@ export const UNITS = [
   { unit: 'SPOTTER 903', customer: 'Someone Else', address: '77 Nowhere Blvd, Houston, TX', a: '9000003' },
 ];
 
-export function world({ on = [TECH.id], routeFails = false } = {}) {
-  const t = { jobs: [], steps: [], sync: new Map(), saved: [], routeCalls: 0 };
+export function world({ on = [TECH.id], routeFails = false, day = { inspection: null, stock: null, take_in: [], returned: [] } } = {}) {
+  const t = { jobs: [], steps: [], asks: [], sync: new Map(), saved: [], routeCalls: 0, day };
   let seq = 100;
   const store = {
     techOn: async id => on.includes(id),
     sync: async (tech, day) => t.sync.get(tech + day) ?? null,
     saveSync: async (tech, day, s) => { t.sync.set(tech + day, s); },
     putJobs: async rows => { for (const r of rows) { const had = t.jobs.find(j => j.day === r.day && j.ticket === r.ticket && j.tech_id === r.tech_id); if (!had) t.jobs.push({ id: U(++seq), status: 'assigned', arrived_at: null, finished_at: null, tech_note: '', back_note: '', decided_at: null, decided_by: null, drive_folder: null, ...r }); else if (had.status === 'assigned') Object.assign(had, r); } },
-    techJobs: async (tech, day) => t.jobs.filter(j => j.tech_id === tech && (j.day === day || ['on_site', 'sent_back'].includes(j.status))),
+    techJobs: async (tech, since) => t.jobs.filter(j => j.tech_id === tech && (j.day >= since || ['on_site', 'sent_back'].includes(j.status))),
     ownerJobs: async () => [...t.jobs],
     job: async id => t.jobs.find(j => j.id === id) ?? null,
     setJob: async (id, patch, from) => { const j = t.jobs.find(x => x.id === id); if (!j || !from.includes(j.status)) return false; Object.assign(j, patch); return true; },
     steps: async ids => t.steps.filter(s => ids.includes(s.job_id)).map(s => ({ ...s, photos: [...s.photos] })),
     putStep: async row => { const i = t.steps.findIndex(s => s.job_id === row.job_id && s.key === row.key); if (i >= 0) t.steps[i] = row; else t.steps.push(row); },
     units: async () => UNITS,
+    day: async () => { if (!t.day) throw new Error('day'); return t.day; },
+    asks: async ids => t.asks.filter(a => ids.includes(a.job_id)).map(a => ({ ...a })),
+    addAsk: async row => { t.asks.push({ id: U(900 + t.asks.length), answer: null, answered_at: null, ...row }); },
+    answerAsk: async (id, answer, by, at) => { const a = t.asks.find(x => x.id === id && !x.answered_at); if (!a) return false; Object.assign(a, { answer, answered_at: at, answered_by: by }); return true; },
   };
   const out = {
     route: async () => { t.routeCalls++; if (routeFails) throw new Error('mhelp'); return ROUTE; },

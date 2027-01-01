@@ -33,3 +33,14 @@ test('field jobs that could not be read are named; a sign-in without them says n
   assert.ok(managerHome({src, sd: undefined, jobs: null}, NOW).unread.includes('Field jobs'));
   assert.ok(!managerHome({src, sd: undefined, jobs: undefined}, NOW).unread.includes('Field jobs'));
 });
+
+test('what a tech asked for on a job: help waits on him, equipment is for Victor, an answered one is gone', () => {
+  const asks = [{id: 'x1', kind: 'help', kindWord: 'Help from James', text: 'Gate is locked.', time: '9:05 AM', answer: '', answered: ''},
+    {id: 'x2', kind: 'equipment', kindWord: 'Equipment from the shop', text: 'Two ratchet straps', time: '9:06 AM', answer: '', answered: ''},
+    {id: 'x3', kind: 'help', kindWord: 'Help from James', text: 'Old one', time: '8:00 AM', answer: 'Done', answered: '8:10 AM'}];
+  const home = managerHome({src, sd: undefined, jobs: [job({id: 'a', status: 'on_site', statusWord: 'On site', flags: [], asks})]}, NOW);
+  const cards = home.cards.filter(c => c.id.startsWith('ask:'));
+  assert.deepEqual(cards.map(c => [c.id, c.group, c.title, c.pill]), [['ask:x1', 'you', 'Alex Tech asks for help', 'Waiting on you'], ['ask:x2', 'team', 'Alex Tech needs equipment from the shop', 'For Victor']]);
+  assert.deepEqual(cards[0].primary, {label: 'Answer', act: {kind: 'job', id: 'a'}});
+  assert.equal(home.counts.you, 1);
+});

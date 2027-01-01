@@ -152,3 +152,49 @@ body.cos-operations-host,#cosOperationsMount,#cosOperationsFrame{max-width:100%;
 /* The Tech Check live badge floats over the page, so over the COS app it covered the unit card's tiles (James, 28 Dec 2026).
    COS shows its own read times. OFFLINE still shows: that one means this device has no connection. */
 body:is(.cos-operations-host,.cos-it-board-full)>.wl-tech-live-status:not(.offline){display:none!important}
+
+/* James, 1 Jan 2027 (screen recording and phone photos): "Scrolling sucks and the blue screen is still in the back and the
+   original tech check logo". While the Owner's COS app is up: (1) this outer page cannot move at all, so a finger on the
+   phone always scrolls COS itself (the page was a little taller than the screen and took the swipe; COS stayed still);
+   (2) everything behind COS is black, so pulling past the end of a page shows black, never navy. */
+html:has(body.cos-operations-host):has(#appView){overflow:hidden!important;height:100%!important;background:#000!important;overscroll-behavior:none!important;scrollbar-width:none!important}
+html body.cos-operations-host:has(#appView){position:fixed!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;overflow:hidden!important;background:#000!important;overscroll-behavior:none!important}
+html body.cos-operations-host #appView,html body.cos-operations-host #appView #view-owner:not(.hidden),html body.cos-operations-host #cosOperationsMount{background:#000!important}
+html body #cosOperationsFrame{background:#000!important}
+
+/* The same for an IT sign-in, whose COS is laid over the whole Tech Check page: on a phone that page could scroll behind
+   COS and take the swipe, and the loading backdrop was navy. */
+html:has(body.cos-it-board-full):has(#appView){overflow:hidden!important;height:100%!important;background:#000!important;overscroll-behavior:none!important;scrollbar-width:none!important}
+html body.cos-it-board-full:has(#appView){position:fixed!important;inset:0!important;width:100%!important;height:100%!important;min-height:0!important;margin:0!important;overflow:hidden!important;background:#000!important;overscroll-behavior:none!important}
+html body.cos-it-board-full #cosITDailyHost .cos-it-board-loading,html body #cosITDailyFrame{background:#000!important}
+
+/* The opening screen under the robot intro, and the one that holds until the board has its numbers: black, the Cameras
+   Onsite logo, gold words and line. It was navy with the older eye. The words and the bar's steps are unchanged. */
+html:root body :is(#sessionLoading,#cosLaunchHold).visionLaunch{background:#000!important;color:#fff!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) .visionLaunchOrb{width:min(78vw,380px)!important;aspect-ratio:1452/507!important;margin:-3vh auto 6px!important;animation:none!important;background:url(./operations/dist/resources/cos-wordmark.webp) center/contain no-repeat!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) .visionLaunchOrb>*{opacity:0!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) :is(.visionLaunchWord,.visionLaunchCompany){display:none!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) .visionLaunchStatus{margin-top:22px!important;color:#f2d680!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) .cosLaunchBar{background:rgba(212,175,55,.16)!important}
+html:root body :is(#sessionLoading,#cosLaunchHold) .cosLaunchBar i{background:linear-gradient(90deg,#a88420,#f2d680)!important;box-shadow:0 0 10px rgba(212,175,55,.55)!important}
+html:root body #sessionLoading.visionLaunch button{background:linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)!important;color:#111!important;border-color:#a88420!important}
+
+/* The sign-in screen in the same look (it was navy with the older eye and the word VISION): black, the Cameras Onsite
+   logo, gold edges and a gold Sign In. Same boxes, same words, same buttons. */
+html:root:has(#authView:not(.hidden)):has(#appView.hidden),html:root:has(#authView:not(.hidden)):has(#appView.hidden) body{background:#000!important}
+html:root body :is(#authView,#forcePasswordView){background:#000!important;color:#fff!important}
+html:root body :is(#authView,#forcePasswordView) .hero{background:#000!important;border:1px solid rgba(212,175,55,.3)!important;box-shadow:0 1px 0 rgba(227,38,45,.55)!important}
+html:root body :is(#authView,#forcePasswordView) .cos-vision-brand{width:150px!important;height:54px!important;flex:none!important;background:url(./operations/dist/resources/cos-wordmark.webp) left center/contain no-repeat!important}
+html:root body :is(#authView,#forcePasswordView) .cos-vision-brand{position:relative!important}
+html:root body :is(#authView,#forcePasswordView) .cos-vision-brand>:is(img,div){display:none!important}
+html:root body :is(#authView,#forcePasswordView) .cos-vision-brand>.cos-static-eye{opacity:0!important;position:absolute!important;left:0!important;top:0!important}
+html:root body :is(#authView,#forcePasswordView) .techBrand h1{color:#f2d680!important}
+html:root body :is(#authView,#forcePasswordView) :is(.card,.panel){background:#111110!important;border:1px solid rgba(212,175,55,.3)!important;color:#fff!important}
+html:root body :is(#authView,#forcePasswordView) :is(.card,.panel) :is(h2,h3,label){color:#fff!important}
+html:root body :is(#authView,#forcePasswordView) :is(.card,.panel) :is(.small,small,p){color:#b9b3a4!important}
+html:root body :is(#authView,#forcePasswordView) :is(input,select,textarea){background:#0d0d0d!important;color:#fff!important;border:1px solid #8f7a3a!important}
+html:root body :is(#authView,#forcePasswordView) :is(input,textarea)::placeholder{color:#9a9484!important}
+html:root body :is(#authView,#forcePasswordView) :is(input,select,textarea):focus{outline:2px solid #d4af37!important;outline-offset:2px;border-color:#d4af37!important}
+html:root body :is(#authView,#forcePasswordView) :is(button,.primary){background:#d4af37 linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)!important;color:#111111!important;border:1px solid #a88420!important;font-weight:700!important}
+html:root body :is(#authView,#forcePasswordView) button.mini{background:#111110 none!important;color:#fff!important;border:1px solid rgba(212,175,55,.3)!important;font-weight:600!important}
+html:root body :is(#authView,#forcePasswordView) button.danger{background:#3e202b none!important;color:#f4a2ac!important;border:1px solid #673746!important}

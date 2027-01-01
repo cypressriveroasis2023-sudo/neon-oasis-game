@@ -65,7 +65,7 @@
 #root#root#root .router-workspace .panelhead>div>span{display:block;margin-top:3px;color:var(--r-muted);font-size:13px;line-height:1.35}
 .router-workspace .router-icon{display:grid;place-items:center;flex:none}
 .router-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
-.router-workspace .panelhead>.ri-router{--tone:#22c3e6;width:46px;height:46px}
+.router-workspace .panelhead>.ri-router{--tone:#e8c25a;width:46px;height:46px}
 #root#root#root .router-workspace .panelhead>.ri-router svg{width:26px;height:26px;color:#050404!important}
 .router-workspace .panelhead>.router-icon,.router-workspace .router-shortcuts .router-icon{
   color:#050404;border-radius:12px;

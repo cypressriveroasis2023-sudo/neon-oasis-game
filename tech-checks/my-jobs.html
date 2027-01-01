@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>My jobs · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>My day · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png">
 <!-- My jobs (James Martin, 1 Jan 2027: "I would love the techs to use cos instead of MHelp"; "telling them what this is
      and what they need to do is critical. I need this to be the step by step"; "I need all equipment documented").
      A Service tech's own page, on their Tech Check sign-in: what the job is, then one step on the screen at a time.
@@ -82,6 +82,26 @@
   .sheet{width:100%;max-width:620px;max-height:92vh;overflow:auto;background:#0d0d0c;border:2px solid var(--gold2);border-bottom:0;border-radius:26px 26px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
   .sheet h3{font-size:24px;margin:0 0 12px}
   .foot{text-align:center;color:var(--mute);font-size:15px;margin-top:12px}
+  .ban{margin:0 0 6px;padding:16px;border:1px solid #4a3f1d;border-radius:20px;background:linear-gradient(180deg,#1a0a0a,#070707);box-shadow:0 10px 24px -14px var(--red)}
+  .ban h1{margin:4px 0;font-size:26px} .ban p{margin:0 0 12px;color:#d9d4c4}
+  .eye{font-size:11px;font-weight:800;letter-spacing:.2em;color:var(--gold2);text-transform:uppercase}
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .tile{border:1px solid #4a3f1d;border-radius:14px;padding:9px 4px;text-align:center;background:#0a0a0a}
+  .tile b{display:block;font-size:26px;line-height:1.1} .tile span{font-size:10px;letter-spacing:.12em;font-weight:700;color:#d9d4c4;text-transform:uppercase}
+  .tile.all{background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a) #d4af37;border:0} .tile.all b,.tile.all span{color:#1a1408}
+  .tile.g b{color:var(--gold)} .tile.r b{color:#ff6b6b} .tile.w b{color:#fff} .tile.k b{color:var(--ok)}
+  h2.grp{font-size:20px;letter-spacing:0;text-transform:none;color:#fff;margin:22px 0 2px} h2.grp i{font-style:normal;font-size:13px;border:1px solid #4a3f1d;border-radius:99px;padding:1px 9px;color:var(--gold);margin-left:8px;vertical-align:middle}
+  .sub{margin:0 0 8px;color:var(--mute);font-size:14px}
+  .card{margin:8px 0 10px;padding:14px;border-radius:16px;background:var(--card);border:1px solid #2b2a27;border-left:5px solid var(--gold2)}
+  .card.red{border-left-color:var(--red)} .card.ok{border-left-color:var(--ok)} .card.gray{border-left-color:#8a8578}
+  .card h3{margin:0;font-size:18px;line-height:1.25;font-weight:800} .card small{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+  .card .pill{margin:8px 6px 0 0;font-size:11px;padding:2px 10px;border-width:1.5px} .pill.gray{border-color:#6d6859;color:#c8c2b0} .pill.red{border-color:var(--red);color:#ff8d8d}
+  .do{margin:8px 0 0} .asked{margin:8px 0 0;font-size:15px;color:#d9d4c4} .asked.got b{color:var(--ok)} .asked.no b{color:#ff8d8d}
+  .btn{display:inline-flex;align-items:center;min-height:46px;margin:10px 6px 0 0;padding:0 16px;border:0;border-radius:12px;font-weight:800;font-size:16px;text-decoration:none;color:#1a1408;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a) #d4af37}
+  .btn.q{background:#0d0d0c;color:#fff;border:1px solid #4a3f1d}
+  .stay{margin:12px 0 0;padding:11px 13px;border-radius:14px;border:1px solid rgba(227,38,45,.7);background:rgba(227,38,45,.14);color:#ffd9d9;font-weight:700}
+  .card .stay{font-size:15px}
+  .asks{display:grid;gap:8px}
   [hidden]{display:none!important}
   @media (min-width:900px){main{max-width:720px;padding-top:26px}.veil{align-items:center}.sheet{border-bottom:2px solid var(--gold2);border-radius:26px}}
 </style></head>
@@ -97,5 +117,5 @@
 </main>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
-<script src="./my-jobs.js?v=jobs-20270101b" defer></script>
+<script src="./my-jobs.js?v=day-20270101" defer></script>
 </body></html>

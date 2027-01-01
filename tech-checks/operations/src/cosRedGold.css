@@ -251,3 +251,24 @@ html[data-cos-tray]:not([data-cos-home]) #root#root#root#root .operations-shell.
 html[data-cos-tray] #root#root#root#root .operations-shell.cos-approved-shell>.owner-it-main:has(>.cos-fleet-dashboard>.cos-board-landing[data-board='on']):not(:has(>.cos-fleet-dashboard>.cos-fleet-drawer[hidden]))>.crg-fleet-top{display:none}
 html[data-cos-tray] #root#root#root#root .operations-shell .cos-board-landing[data-board='on']>:is(.cos-board-host,.cos-board-waiting){min-height:calc(100vh - var(--cos-board-above,0px))}
 }
+
+/* ---- No blue (James, 1 Jan 2027, phone photos: "I need the blue to disappear here. Should match the theme of the gold all
+   the way through it"). The older navy that still showed: the Victron Power panel, boxes you type in, plain second buttons
+   and picked buttons on the older pages, the Watchful box on Overview, the router tile. Black and graphite with a gold
+   hairline now. Status colours (green, amber, red, grey) are untouched. ---- */
+/* Past the end of a page the phone shows the page's own backdrop: black. (The body keeps its older colour underneath; the
+   shell covers all of it.) */
+html:not([data-theme='light']){background:#000!important}
+html[data-cos-tray]:not([data-theme='light']) #root#root#root#root .operations-shell.cos-approved-shell{min-height:100dvh!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell{--bg:#000;--panel:#111110;--border:rgba(212,175,55,.26);--line:rgba(212,175,55,.26);--cos-border:rgba(212,175,55,.26);--cos-sidebar:#171614;--cos-selected:#2a2414;--cos-vision-bg:#000;--cos-vision-panel:#111110;--cos-vision-raised:#1a1915;--cos-vision-border:rgba(212,175,55,.26)}
+html:not([data-theme='light']) #root#root#root#root .operations-shell :is(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]),select,textarea){background-color:#0d0d0d!important;color:#fff!important;border-color:#8f7a3a!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell :is(input,select,textarea)::placeholder{color:#9a9484!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell :is(input,select,textarea):focus-visible{outline:2px solid var(--crg-gold)!important;outline-offset:2px}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .vrm-workspace{background:#0b0b0b!important;border-color:var(--crg-hair)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell :is(.vrm-help,.vrm-workspace .vrm-note,.vrm-access-status,.vrm-step-controls span,.vrm-awaiting,.vrm-dashboard){background-color:#111110!important;border-color:var(--crg-hair)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .vrm-workspace :is(.panelhead,.vrm-hero,.vrm-fleet-heading){border-color:var(--crg-hair)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .vrm-workspace :is(button.secondary,.purchase-actions button.secondary,.vrm-view-actions button){background:#111110!important;color:#fff!important;border-color:var(--crg-hair)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .vrm-workspace :is(button.active,button.selected,.vrm-unit-grid button.selected){background:#2a2414!important;color:var(--crg-gold-l)!important;border-color:var(--crg-gold)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .owner-watchful-shortcut{background:var(--crg-card)!important;border-color:var(--crg-hair)!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell .router-icon.ri-router{background-image:var(--crg-btn)!important;color:#111!important}
+html:not([data-theme='light']) #root#root#root#root .operations-shell input[type=file]{background-color:transparent!important;color:#e6e1d4!important;border-color:#8f7a3a!important}

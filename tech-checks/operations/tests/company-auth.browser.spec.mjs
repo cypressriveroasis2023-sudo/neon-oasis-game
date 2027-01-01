@@ -43,33 +43,34 @@ async function readable(locator,background){
   expect(contrast(style.text,background||style.background)).toBeGreaterThanOrEqual(4.5);
   return style;
 }
+// 1 Jan 2027 (James: the blue screen and the original Tech Check logo): sign-in and the opening screen are black and gold.
 for(const width of [320,390,701,1024,1440])test('real host authentication surfaces stay dark and contained at '+width,async({page},testInfo)=>{
   await page.setViewportSize({width,height:1000});
   await page.emulateMedia({colorScheme:'light'});
   await mountHost(page);
   await expect(page.locator('html')).toHaveCSS('color-scheme','dark');
-  await expect(page.locator('#sessionLoading')).toHaveCSS('background-color','rgb(11, 17, 28)');
-  await readable(page.locator('.visionLaunchStatus'),'rgb(11, 17, 28)');
+  await expect(page.locator('#sessionLoading')).toHaveCSS('background-color','rgb(0, 0, 0)');
+  await readable(page.locator('.visionLaunchStatus'),'rgb(0, 0, 0)');
   for(const state of ['signin','reset','forced']){
     await showState(page,state);
     const view=page.locator(state==='forced'?'#forcePasswordView':'#authView');
     await expect(view).toBeVisible();
     await expect(page.locator('#sessionLoading')).toHaveCount(0);
     const hero=view.locator('.hero');
-    expect(await hero.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(17, 27, 42)');
-    await readable(view.locator('.cos-vision-brand strong'),'rgb(17, 27, 42)');
-    await readable(view.locator('.cos-vision-brand small'),'rgb(17, 27, 42)');
+    expect(await hero.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(0, 0, 0)');
+    await readable(view.locator('.cos-vision-brand strong'),'rgb(0, 0, 0)');
+    await readable(view.locator('.cos-vision-brand small'),'rgb(0, 0, 0)');
     for(const card of await view.locator('.card:visible').all()){
-      expect(await card.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(17, 27, 42)');
-      for(const heading of await card.locator('h2,h3').all())await readable(heading,'rgb(17, 27, 42)');
+      expect(await card.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(17, 17, 16)');
+      for(const heading of await card.locator('h2,h3').all())await readable(heading,'rgb(17, 17, 16)');
     }
     for(const input of await view.locator('input:visible').all()){
-      const style=await readable(input);expect(style.background).toBe('rgb(17, 27, 42)');
+      const style=await readable(input);expect(style.background).toBe('rgb(13, 13, 13)');
       const border=await input.evaluate(el=>getComputedStyle(el).borderTopColor);expect(contrast(border,style.background)).toBeGreaterThanOrEqual(3);
-      await input.focus();expect(await input.evaluate(el=>getComputedStyle(el).outlineColor)).toBe('rgb(255, 138, 147)');
+      await input.focus();expect(await input.evaluate(el=>getComputedStyle(el).outlineColor)).toBe('rgb(212, 175, 55)');
     }
     for(const button of await view.locator('.btn:visible').all()){
-      const style=await readable(button);expect(style.background).toBe('rgb(200, 16, 46)');expect(style.text).toBe('rgb(255, 255, 255)');
+      const style=await readable(button);expect(style.background).toBe('rgb(212, 175, 55)');expect(style.text).toBe('rgb(17, 17, 17)');
     }
     for(const secondary of await view.locator('.mini:visible').all())await readable(secondary);
     for(const id of ['appView','resetStatusButton','resetTempBox'])await expect(page.locator('#'+id)).toBeHidden();

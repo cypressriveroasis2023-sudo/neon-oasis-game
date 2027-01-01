@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gearFor, isPickup, jobFromRoute, jobView, mhelpNote, numberMatch, planFor, checkDone } from './rules.ts';
 
-import { U, OWNER, IT, TECH, OTHER, MON, JPEG, ROUTE, UNITS, world } from './fake_world.mjs';
+import { U, OWNER, IT, TECH, OTHER, MON, JPEG, ROUTE, UNITS, world, walk } from './fake_world.mjs';
 
 const ok = async p => { const r = await p; assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
 const no = async (p, status, words) => { const r = await p; assert.equal(r.status, status, JSON.stringify(r.body)); if (words) assert.match(String(r.body.error), words); };
@@ -137,4 +137,43 @@ test('the note for mHelp says what is not documented when a job is approved with
   const v = jobView(row, []);
   assert.deepEqual(v.equipment.unknown, ['Spotter 901', 'SOLAR STAND 902', 'panels, batteries, poles and cords']);
   assert.match(mhelpNote(v, 'Synthetic Owner', MON), /NOT DOCUMENTED: Spotter 901, SOLAR STAND 902, panels, batteries, poles and cords\./);
+});
+
+test('my day: the shop checks, what to sign for, and what is still to bring back', async () => {
+  const w = world({ day: { inspection: '2027-01-04T12:52:00Z', stock: null, take_in: [{ what: 'Spotter 950', from: 'Synthetic IT', at: '2027-01-04T12:40:00Z', why: 'truck_replenishment' }],
+    returned: [{ family: 'Ranger', tag: '015', at: '2027-01-03T20:00:00Z', state: 'waiting_it' }, { family: 'Spotter', tag: '777', at: '2027-01-02T20:00:00Z', state: 'checked_in' }] } });
+  const { now } = await walk(w, { clean: true });
+  const r = await ok(w.call(TECH, { action: 'mine' }, now));
+  assert.deepEqual(r.today.checks.map(c => [c.key, c.done, c.time]), [['inspection', true, '6:52 AM'], ['stock', false, '']]);
+  assert.deepEqual(r.today.takeIn, [{ what: 'Spotter 950', from: 'Synthetic IT', time: '6:40 AM', why: 'for your truck' }]);
+  // The Ranger he sent back is waiting on IT; the two pieces he just picked up have no return in Tech Check yet; a checked-in unit is not listed.
+  assert.deepEqual(r.today.bringBack.map(b => [b.what, b.waiting]), [['Ranger 015', true], ['Spotter 901', false], ['SOLAR STAND 902', false]]);
+  // Once Tech Check has a return for that number, it leaves the list.
+  w.t.day.returned.push({ family: 'Spotter', tag: '901', at: new Date(now).toISOString(), state: 'waiting_it' });
+  const again = await ok(w.call(TECH, { action: 'mine' }, now + 60000));
+  assert.deepEqual(again.today.bringBack.map(b => b.what), ['Ranger 015', 'Spotter 901', 'SOLAR STAND 902']);
+  assert.equal(again.today.bringBack[1].waiting, true);
+  // A day that could not be read is said, and the jobs still come.
+  w.t.day = null;
+  const blind = await ok(w.call(TECH, { action: 'mine' }, now + 120000));
+  assert.deepEqual([blind.today, blind.todayRead, blind.jobs.length], [null, false, 1]);
+});
+
+test('asking on a job: the tech asks, only the Owner answers, and the answer shows on the job', async () => {
+  const w = world();
+  const id = (await ok(w.call(TECH, { action: 'mine' }))).jobs[0].id;
+  await no(w.call(TECH, { action: 'ask', id, kind: 'money', text: 'Please send cash' }), 400, /Pick what/);
+  await no(w.call(TECH, { action: 'ask', id, kind: 'help', text: 'hi' }), 400, /from James/);
+  await no(w.call(OTHER, { action: 'ask', id, kind: 'help', text: 'Not my job at all' }), 403);
+  await ok(w.call(TECH, { action: 'ask', id, kind: 'help', text: 'Gate is locked and nobody answers. What do I do?' }));
+  await ok(w.call(TECH, { action: 'ask', id, kind: 'help', text: 'Gate is locked and nobody answers. What do I do?' }));
+  const job = (await ok(w.call(TECH, { action: 'ask', id, kind: 'equipment', text: 'I need two ratchet straps' }))).job;
+  assert.deepEqual(job.asks.map(a => [a.kindWord, a.answer]), [['Help from James', ''], ['Equipment from the shop', '']]);
+  const ask = job.asks[0].id;
+  await no(w.call(TECH, { action: 'ask_answer', id, ask, answer: 'Do it anyway' }), 403);
+  await no(w.call(OWNER, { action: 'ask_answer', id, ask, answer: '' }), 400, /answer/);
+  const after = (await ok(w.call(OWNER, { action: 'ask_answer', id, ask, answer: 'Call the site super. I texted you his name.' }, MON + 600000))).job;
+  assert.equal(after.asks[0].answer, 'Call the site super. I texted you his name.');
+  await no(w.call(OWNER, { action: 'ask_answer', id, ask, answer: 'Again' }), 409, /already answered/);
+  assert.equal((await ok(w.call(OWNER, { action: 'list' }))).jobs[0].asks.length, 2);
 });

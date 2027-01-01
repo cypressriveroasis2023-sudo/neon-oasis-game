@@ -9,7 +9,10 @@ export type FieldStep = {key: string; n: number; title: string; short: string; k
 export type FieldJob = {id: string; day: string; ticket: string; kindWord: string; site: string; customer: string; address: string; start: string; position: number; of: number; gear: string[];
   status: 'assigned' | 'on_site' | 'review' | 'approved' | 'sent_back'; statusWord: string; tech: string; arrived: string; finished: string; techNote: string; backNote: string; decided: string; folder: string;
   steps: FieldStep[]; tally: {total: number; done: number; skipped: number; left: number; flags: number; photos: number}; verdict: string; flags: string[];
-  equipment: {took: string[]; left: string[]; missing: string[]; unknown: string[]}};
+  equipment: {took: string[]; left: string[]; missing: string[]; unknown: string[]};
+  /** What the tech asked for on this job (help from the manager, equipment from the shop). Absent from an older server. */
+  asks?: FieldAsk[]};
+export type FieldAsk = {id: string; kind: 'help' | 'equipment'; kindWord: string; text: string; time: string; answer: string; answered: string};
 
 async function call<T>(body: Record<string, unknown>, fetcher: typeof fetch = fetch, token?: string | null): Promise<Answer<T>> {
   try {
@@ -28,6 +31,7 @@ export async function readFieldJobs(f?: typeof fetch, t?: string | null): Promis
 }
 export const fieldJobDetail = (id: string) => call<{job: FieldJob; copy: string}>({action: 'detail', id});
 export const approveFieldJob = (id: string) => call<{job: FieldJob; copy: string}>({action: 'approve', id});
+export const answerFieldAsk = (id: string, ask: string, answer: string) => call<{job: FieldJob}>({action: 'ask_answer', id, ask, answer});
 export const sendBackFieldJob = (id: string, note: string) => call<{job: FieldJob}>({action: 'send_back', id, note});
 export const fieldJobPhoto = async (id: string, photo: string): Promise<string | null> => { const a = await call<{jpeg: string}>({action: 'photo', id, photo}); return a.ok && typeof a.data.jpeg === 'string' ? 'data:image/jpeg;base64,' + a.data.jpeg : null; };
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] || 'the tech';

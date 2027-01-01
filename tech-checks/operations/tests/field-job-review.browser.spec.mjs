@@ -15,6 +15,7 @@ async function open(page, options = {}) {
   const w = world();
   w.out.read = async () => new Uint8Array(PIC); // a real picture, so the review shows photos
   const walked = await walk(w, options);
+  if (options.ask) await w.call(TECH, {action: 'ask', id: walked.id, kind: 'help', text: options.ask}, walked.now);
   let now = walked.now;
   const {frame, state} = await mountHome(page, {fieldJobs: body => w.call(OWNER, body, now += 60000)});
   return {frame, state, w, id: walked.id, later: () => (now += 3600000)};
@@ -87,4 +88,23 @@ test('a clean pick-up: nothing to look at, Approve and close, then the note for 
   await expect(review).toHaveCount(0);
   // It has left the list of things waiting on him.
   await expect(home(frame).locator('[data-card="job:' + id + '"]')).toHaveCount(0);
+});
+
+test('a tech asked for help on a job: it waits on Home, and the answer goes back from the review', async ({page}) => {
+  const {frame, w, id} = await open(page, {ask: 'The customer wants to keep the stand. Is that OK?'});
+  const card = home(frame).locator('[data-card^="ask:"]');
+  await expect(card).toBeVisible({timeout: 20000});
+  await expect(card.locator('h3')).toHaveText('Alex Tech asks for help');
+  await expect(card).toContainText('"The customer wants to keep the stand. Is that OK?"');
+  expect(await card.evaluate(x => x.closest('section')?.getAttribute('data-group'))).toBe('you');
+  await card.getByRole('button', {name: 'Answer', exact: true}).click();
+  const review = frame.getByRole('dialog', {name: 'Review this job', exact: true});
+  await review.getByRole('button', {name: 'Send answer', exact: true}).click();
+  await expect(review.getByRole('alert')).toHaveText('Write your answer to the tech.');
+  await review.getByLabel('Answer Alex').fill('Yes. Leave the stand and note it.');
+  await review.getByRole('button', {name: 'Send answer', exact: true}).click();
+  await expect(review.getByRole('status').last()).toHaveText('Answer sent. Alex sees it on the job.');
+  expect(w.t.asks[0].answer).toBe('Yes. Leave the stand and note it.');
+  await review.getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(home(frame).locator('[data-card^="ask:"]')).toHaveCount(0);
 });

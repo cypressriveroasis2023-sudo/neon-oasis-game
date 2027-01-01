@@ -179,15 +179,40 @@ export function gearSummary(steps: StepView[]) {
 }
 
 const STATUS_WORD: Record<Status, string> = { assigned: 'Not started', on_site: 'On site', review: 'Ready for review', approved: 'Approved', sent_back: 'Sent back' };
-export function jobView(j: JobRow, rows: StepRow[]) {
+export type AskRow = { id: string; job_id: string; kind: 'help' | 'equipment'; text: string; by_id: string; at: string; answer: string | null; answered_at: string | null };
+export const ASKS: Record<string, string> = { help: 'Help from James', equipment: 'Equipment from the shop' };
+export function checkAsk(b: Record<string, unknown>): { ok: true; kind: 'help' | 'equipment'; text: string } | { ok: false; error: string } {
+  const kind = String(b.kind ?? ''), words = text(b.text, NOTE_MAX);
+  if (kind !== 'help' && kind !== 'equipment') return { ok: false, error: 'Pick what you need.' };
+  return words.length >= 5 ? { ok: true, kind, text: words } : { ok: false, error: kind === 'help' ? 'Write what you need from James.' : 'Write what you need from the shop.' };
+}
+export function jobView(j: JobRow, rows: StepRow[], asks: AskRow[] = []) {
   const steps = stepViews(j, rows.filter(r => r.job_id === j.id)), t = tally(steps);
   return { id: j.id, day: j.day, ticket: j.ticket, kind: j.kind, kindWord: 'Pick-up', site: j.site, customer: j.customer, address: j.address, map: j.address ? mapLink(j.address) : '',
     start: clock(j.start_at), position: j.position, of: j.of_stops, said: j.said, units: j.units, gear: j.plan.filter(d => d.kind === 'item' && d.item).map(d => d.item),
     status: j.status, statusWord: STATUS_WORD[j.status], tech: j.tech_name, arrived: clock(j.arrived_at), finished: clock(j.finished_at), arrived_at: j.arrived_at, finished_at: j.finished_at,
     techNote: j.tech_note, backNote: j.back_note, decided: clock(j.decided_at), folder: j.drive_folder ? 'https://drive.google.com/drive/folders/' + j.drive_folder : '',
-    steps, tally: t, verdict: verdict(t), flags: steps.filter(s => s.flag).map(s => s.flag), equipment: gearSummary(steps) };
+    steps, tally: t, verdict: verdict(t), flags: steps.filter(s => s.flag).map(s => s.flag), equipment: gearSummary(steps),
+    asks: asks.filter(a => a.job_id === j.id).sort((a, b) => a.at.localeCompare(b.at)).map(a => ({ id: a.id, kind: a.kind, kindWord: ASKS[a.kind], text: a.text, time: clock(a.at), answer: a.answer ?? '', answered: clock(a.answered_at) })) };
 }
 export type JobView = ReturnType<typeof jobView>;
+
+/** What Tech Check knows about the tech's day (public.cos_my_day_v1), as the screen shows it. Nothing is guessed:
+ * a piece he took on a COS pick-up counts as still to bring back until Tech Check has a return for that number. */
+export type DayRaw = { inspection: string | null; stock: string | null; take_in: { what: string; from: string; at: string; why: string }[]; returned: { family: string; tag: string | null; at: string; state: string }[] };
+const WHY: Record<string, string> = { truck_replenishment: 'for your truck', truck_to_truck: 'from another truck', installation: 'for an install', swap: 'for a swap' };
+export function dayView(raw: DayRaw | null, jobs: JobView[]) {
+  if (!raw) return null;
+  const back: { what: string; note: string; waiting: boolean }[] = raw.returned.filter(r => r.state !== 'checked_in').map(r => ({ what: [r.family, r.tag].filter(Boolean).join(' '), note: `Sent back ${clock(r.at)} \u00b7 Victor has not checked it in`, waiting: true }));
+  for (const j of jobs) for (const s of j.steps) {
+    if (s.kind !== 'item' || s.state !== 'done' || s.value?.answer !== 'took') continue;
+    const no = digits(String(s.value.number ?? ''));
+    if (raw.returned.some(r => digits(r.tag ?? '') === no && (!j.arrived_at || Date.parse(r.at) >= Date.parse(j.arrived_at)))) continue;
+    back.push({ what: s.item || 'Unit ' + String(s.value.number ?? ''), note: `From the ${j.site} pick-up \u00b7 give it to Victor and send it back in Tech Check`, waiting: false });
+  }
+  return { checks: [{ key: 'inspection', title: 'Truck and trailer inspection', done: !!raw.inspection, time: clock(raw.inspection) }, { key: 'stock', title: 'Truck stock check', done: !!raw.stock, time: clock(raw.stock) }],
+    takeIn: raw.take_in.map(t => ({ what: t.what || 'Equipment', from: t.from || 'IT', time: clock(t.at), why: WHY[t.why] ?? '' })), bringBack: back };
+}
 
 /** What James pastes into the mHelp ticket after he approves: only what was saved, with the times. */
 export function mhelpNote(v: JobView, approver: string, now: number): string {
