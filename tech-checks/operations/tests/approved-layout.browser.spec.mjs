@@ -37,19 +37,16 @@ test('old VISION links open only the approved workspace and keep native navigati
   expect(size.content).toBeLessThanOrEqual(size.width);
  }
  const nav=await expectApprovedAreas(frame);
- const selected=nav.locator('button.cos-approved-selected');
+ // 31 Dec 2026: the Owner's menu is the tray across the top. The screen you are on is the one lit tab; "Overview" is not
+ // pinned, so it shows as a tab for as long as you are on it.
+ const selected=nav.locator('button[aria-current="page"]');
  await expect(selected).toHaveCount(1);
- await expect(selected).toHaveText('More');
- // 11 Dec 2026 ("One look everywhere", 4b4f22f): the selected tab is no longer a red block; it is white with its own
- // coloured border and a glowing icon tile. Only the selected tab carries that border.
- await expect(selected).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(selected).toHaveText('Overview');
  const selectedBorder=await selected.evaluate(button=>getComputedStyle(button).borderTopColor);
- const borders=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).borderTopColor));
- expect(borders.every(color=>color!==selectedBorder)).toBe(true);
- const backgrounds=await nav.locator('button:not(.cos-approved-selected)').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).backgroundColor));
- expect(backgrounds.every(color=>color!=='rgb(22, 27, 37)')).toBe(true);
+ const borders=await nav.locator('button:not([aria-current])').evaluateAll(buttons=>buttons.map(button=>getComputedStyle(button).borderTopColor));
+ expect(borders.length).toBeGreaterThan(3);expect(borders.every(color=>color!==selectedBorder)).toBe(true);
  const opened=await openApprovedMore(frame);await dismissApprovedMore(frame,opened);
- await frame.locator('.company-utility-bar').screenshot({path:testInfo.outputPath('approved-header.png')});
+ await frame.locator('.cos-tray').screenshot({path:testInfo.outputPath('approved-header.png')});
  expect(requests.every(r=>r.method==='GET')).toBeTruthy();
 });
 test('missing data remains unavailable in the single workspace',async({page})=>{

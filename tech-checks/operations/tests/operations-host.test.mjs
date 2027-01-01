@@ -165,7 +165,8 @@ function harness({ role = 'owner', userId = ownerId, search = '' } = {}) {
 
 test('owner mounts isolated Operations and retains existing legacy controls', () => {
   const h = harness();
-  assert.equal(h.frame().src, './operations/dist/index.html?v=alerts-20261216#fleet-dashboard');
+  // Home, the manager view, is the Owner's first screen (31 Dec 2026). A link that asks for Fleet still opens Fleet (below).
+  assert.equal(h.frame().src, './operations/dist/index.html?v=alerts-20261216#home');
   assert.equal(h.frame().allow, 'geolocation; fullscreen');assert.equal(h.frame().allowFullscreen,true);
   assert.equal(h.frame().referrerPolicy, 'same-origin');
   assert.equal(h.body.classList.contains('cos-operations-host'), true);
@@ -191,7 +192,7 @@ test('the router bookmark opens the Owner iframe and uses the existing parent to
   assert.equal(owner.frame().contentWindow.messages.at(-1).value.accessToken,'fresh-owner-token');
   assert.equal(owner.frame().contentWindow.messages.at(-1).targetOrigin,origin);
   for(const role of ['it','service'])assert.equal(harness({role,search:'?routerView=1'}).frame(),null);
-  assert.match(harness({search:'?routerView=0'}).frame().src,/#fleet-dashboard$/);
+  assert.match(harness({search:'?routerView=0'}).frame().src,/#home$/);
   assert.match(harness({search:'?routerView=1&tvBoard=1'}).frame().src,/#daily-board$/);
 });
 

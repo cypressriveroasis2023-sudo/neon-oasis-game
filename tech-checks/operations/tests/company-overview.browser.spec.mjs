@@ -115,7 +115,13 @@ test('approved red eye branding stays readable through responsive navigation and
     if ([375, 768, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath('round-header-' + width + '.png') });
     await expectApprovedAreas(frame);
     const opened=await openApprovedMore(frame);
-    if(opened.mobile){
+    if(opened.tray){
+      // 31 Dec 2026: All tools is the tray's own panel at every width, and the logo stays in the tray above it.
+      await expect(opened.dialog.getByRole('heading',{level:2})).toBeVisible();
+      expect((await opened.dialog.getByRole('button',{name:/^Close/}).boundingBox()).height).toBeGreaterThanOrEqual(44);
+      await expect(brand).toBeVisible();
+      await expect(brand.locator('.cos-company-logo')).toHaveAttribute('data-company-logo','full');
+    }else if(opened.mobile){
       // The approved compact drawer intentionally does not repeat the large logo.
       await expect(opened.dialog.locator('.company-brand')).toBeHidden();
       await expect(opened.dialog.getByRole('heading',{name:'More',exact:true})).toBeVisible();
@@ -195,12 +201,15 @@ test('advancing operational timers does not replay thousands of eye frames', asy
 
 
 
-test('enlarged eye never overlaps sidebar labels at short desktop heights',async({page},info)=>{
+test('the logo never overlaps the first tab at short desktop heights',async({page},info)=>{
+  // 31 Dec 2026: the Owner's logo is at the left of the tray across the top (it was above the side menu's labels).
   for(const [width,height] of [[1180,757],[1024,600],[1440,600],[768,600]]){
     await page.setViewportSize({width,height});const{frame}=await mount(page);
-    const facts=await frame.locator('.company-brand').evaluate(el=>{const eye=el.querySelector('.company-eye').getBoundingClientRect();const label=document.querySelector('.company-nav-heading').getBoundingClientRect();return{eyeBottom:eye.bottom,labelTop:label.top,brandHeight:el.getBoundingClientRect().height};});
-    expect(facts.labelTop).toBeGreaterThan(facts.eyeBottom);expect(facts.brandHeight).toBeGreaterThan(35);
-    await page.screenshot({path:info.outputPath('short-sidebar-'+width+'x'+height+'.png')});
+    const facts=await frame.locator('.company-brand').evaluate(el=>{const eye=el.querySelector('.company-eye').getBoundingClientRect();const tray=el.closest('.cos-tray'),tab=tray.querySelector('.cos-tray-tabs').getBoundingClientRect(),bar=tray.getBoundingClientRect();return{eyeRight:eye.right,eyeTop:eye.top,eyeBottom:eye.bottom,tabLeft:tab.left,barTop:bar.top,barBottom:bar.bottom,brandHeight:el.getBoundingClientRect().height};});
+    // The tabs scroll inside their own strip, so the strip's edge is what the logo must clear.
+    expect(facts.tabLeft).toBeGreaterThan(facts.eyeRight);expect(facts.brandHeight).toBeGreaterThan(35);
+    expect(facts.eyeTop).toBeGreaterThanOrEqual(facts.barTop);expect(facts.eyeBottom).toBeLessThanOrEqual(facts.barBottom);
+    await page.screenshot({path:info.outputPath('short-tray-'+width+'x'+height+'.png')});
   }
 });
 

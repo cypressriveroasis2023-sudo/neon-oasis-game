@@ -16,6 +16,34 @@ const restrictedLabels = {
   'Victron VRM': 'Victron Power', Today: 'Overview',
 };
 
+// The COS tray (31 Dec 2026): the Owner's tabs are across the top and every other tool is under All tools.
+// A tab that is in the tray is tapped; anything else is found by name in All tools. Still only the visible UI.
+const trayLabels = {
+  'Fleet Dashboard': 'Fleet', 'Field Map': 'Fleet', 'Field View': 'Fleet', 'Tech Check': 'Tech Check', Team: 'Team',
+  'Work Desk': 'Jobs', Holidays: 'Holidays', 'InHand Routers': 'Routers', 'Victron VRM': 'Power', 'Text customers': 'Text',
+};
+const allToolsLabels = {
+  'Fleet Dashboard': 'Fleet board', 'Field Map': 'Fleet board', 'Field View': 'Fleet board', 'Daily Board': 'TV boards', Home: 'Home (manager view)',
+};
+async function openFromTray(frame, tray, workspace) {
+  const panel = frame.getByRole('dialog', { name: 'All tools', exact: true });
+  const openPanel = async () => { if (!(await panel.isVisible())) await frame.getByRole('button', { name: 'All tools', exact: true }).click(); await expect(panel).toBeVisible(); };
+  if (workspace === 'Operations') return openPanel();
+  const tab = workspace === 'Home' ? tray.getByRole('button', { name: /^Home\b/ }) : tray.getByRole('button', { name: trayLabels[workspace] || '\u0000', exact: true });
+  if ((workspace === 'Home' || trayLabels[workspace]) && await tab.count()) {
+    if (await panel.isVisible()) await panel.getByRole('button', { name: /^Close/ }).click();
+    await tab.click();
+  } else {
+    await openPanel();
+    const label = allToolsLabels[workspace] || toolLabels[workspace] || workspace;
+    await panel.getByRole('searchbox', { name: 'Find a tool', exact: true }).fill(label);
+    const destination = panel.getByRole('button', { name: label, exact: true });
+    await expect(destination).toHaveCount(1);
+    await destination.click();
+  }
+  await expect(panel).toHaveCount(0);
+}
+
 export async function openWorkspace(frame, workspace) {
   await expect(frame.locator('.company-connection')).toHaveText('OPERATIONS CONNECTED');
   const menu = frame.getByRole('dialog', { name: 'Operations navigation', exact: true });
@@ -50,6 +78,9 @@ export async function openWorkspace(frame, workspace) {
     await expect(frame.locator('main')).toBeVisible();
     return;
   }
+
+  const tray = frame.getByRole('navigation', { name: 'COS tray', exact: true });
+  if (approved && await tray.count()) return openFromTray(frame, tray, workspace);
 
   if (!approved) {
     // Keep IT's existing restricted destinations. Missing entries must fail;

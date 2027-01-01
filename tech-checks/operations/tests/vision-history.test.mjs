@@ -43,7 +43,9 @@ function mock() {
     from(name) {
       let rows = {cos_investigator_owner:[{user_id:who}],
         profiles:[{user_id:who,role:'owner',active:true}],cos_investigations:[j],
-        cos_investigation_history:history}[name];
+        cos_investigation_history:history,
+        cos_investigation_archive:[]}[name]; // 31 Dec 2026: the list leaves archived cases out (#1139); none are archived here
+
       let fields = '*', patch;
       function project(row) {
         return fields==='*' ? row : Object.fromEntries(fields.split(',').map(k=>[k,row[k]]));
@@ -51,6 +53,7 @@ function mock() {
       return {
         select(list){fields=list||'*';return this;},
         eq(k,v){rows=rows.filter(x=>x[k]===v);return this;},
+        in(k,list){rows=rows.filter(x=>list.includes(x[k]));return this;},
         lt(k,v){rows=rows.filter(x=>x[k]<v);return this;},
         not(k,op,v){assert.equal(op,'is');rows=rows.filter(x=>x[k]!==v);return this;},
         order(k){rows=[...rows].sort((a,b)=>b[k]-a[k]);return this;},

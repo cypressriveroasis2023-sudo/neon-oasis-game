@@ -11,21 +11,22 @@ const menu=app=>app.getByRole('dialog',{name:'Operations navigation',exact:true}
 test('all five approved Owner destinations remain reachable by visible navigation',async({page})=>{
  const {app,state}=await mountFleet(page);
  const mobile=page.viewportSize().width<=700;
- const nav=app.getByRole('navigation',{name:mobile?'Mobile Operations navigation':'COS Operations',exact:true});
- // 18 Dec 2026: Vision is first; it leaves the app for the full Ask Vision page, so it is not pressed here.
- // 6 Dec 2026: the phone bar adds Power (Victron) after Tech Check; it opens the Victron page and lights itself.
- await expect(nav.getByRole('button')).toHaveText(mobile?['Vision','Fleet','Boards','Tech Check','Power','Team','More']:['Vision','Fleet','Boards','Tech Check','Team','More']);
- if(mobile){const power=nav.getByRole('button',{name:'Power',exact:true});await power.click();await expect.poll(()=>route(app)).toBe('#victron-vrm');await expect(power).toHaveClass(/cos-approved-selected/);await expect(power).toHaveAttribute('aria-current','page');await expect(nav.getByRole('button',{name:'Fleet',exact:true})).not.toHaveClass(/cos-approved-selected/);}
- for(const [workspace,hash] of [['Daily Board','#daily-board'],['Tech Check','#tech-check'],['Team','#team'],['Operations','#operations'],['Field Map','#fleet-dashboard']]){
+ // 31 Dec 2026: the Owner's tabs are a tray across the top at every width (James: "tabs to be in a tray at the top so i dont
+ // hsve to go to more"). Home is first; the old side menu and phone bar are not shown to the Owner. All tools holds the rest.
+ const tray=app.getByRole('navigation',{name:'COS tray',exact:true});
+ await expect(tray.getByRole('button')).toHaveText([/^Home/,'Fleet','Tech Check','Jobs','Holidays','Routers','Power','Text','Team']);
+ for(const name of ['COS Operations','Mobile Operations navigation'])await expect(app.getByRole('navigation',{name,exact:true})).toBeHidden();
+ {const power=tray.getByRole('button',{name:'Power',exact:true});await power.click();await expect.poll(()=>route(app)).toBe('#victron-vrm');await expect(power).toHaveAttribute('aria-current','page');await expect(tray.getByRole('button',{name:'Fleet',exact:true})).not.toHaveAttribute('aria-current','page');}
+ const tools=app.getByRole('dialog',{name:'All tools',exact:true});
+ for(const [workspace,hash] of [['Daily Board','#daily-board'],['Tech Check','#tech-check'],['Team','#team'],['Home','#home'],['Operations',''],['Field Map','#fleet-dashboard']]){
   const before=await route(app);await openWorkspace(app,workspace);
-  if(mobile&&workspace==='Operations'){
-   await expect(menu(app)).toBeVisible();await expect(menu(app).getByRole('region',{name:'Operations workspaces',exact:true})).toBeVisible();
-   await expect(menu(app).locator('.operations-area-nav:visible')).toHaveCount(0);await expect.poll(()=>route(app)).toBe(before);
-  }else{await expect.poll(()=>route(app)).toBe(hash);await expect(menu(app)).toHaveCount(0);}
+  if(workspace==='Operations'){await expect(tools).toBeVisible();await expect(tools.getByRole('searchbox',{name:'Find a tool',exact:true})).toBeVisible();await expect.poll(()=>route(app)).toBe(before);}
+  else{await expect.poll(()=>route(app)).toBe(hash);await expect(tools).toHaveCount(0);}
  }
  await expect(app.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();safe(state);
 });
 
+// (The old side-menu walk for the Owner was replaced by the tray walk above, 31 Dec 2026.)
 test('existing power and router tools open through More and keep their real saved-read routes',async({page})=>{
  const {app,state}=await mountFleet(page);
  await openWorkspace(app,'Victron VRM');await expect.poll(()=>route(app)).toBe('#victron-vrm');
@@ -39,12 +40,12 @@ test('existing power and router tools open through More and keep their real save
 test('an already open phone menu and stale search do not hide the next destination',async({page})=>{
  const {app,state}=await mountFleet(page);const mobile=page.viewportSize().width<=700;
  await openWorkspace(app,'Operations');
- if(mobile)await expect(menu(app)).toBeVisible();
- const container=mobile?menu(app):app.locator('main');
+ // 31 Dec 2026: All tools is the tray's own panel at every width.
+ const container=app.getByRole('dialog',{name:'All tools',exact:true});await expect(container).toBeVisible();void mobile;
  await container.getByRole('searchbox',{name:'Find a tool',exact:true}).fill('no-such-tool');
- await expect(container.getByRole('region',{name:'Operations workspaces',exact:true}).getByRole('status')).toContainText('No tools match');
+ await expect(container.getByRole('status')).toContainText('No tool matches');
  await openWorkspace(app,'Victron VRM');await expect.poll(()=>route(app)).toBe('#victron-vrm');
- await expect(menu(app)).toHaveCount(0);await expect(app.locator('main')).not.toHaveAttribute('inert','');safe(state);
+ await expect(menu(app)).toHaveCount(0);await expect(app.getByRole('dialog',{name:'All tools',exact:true})).toHaveCount(0);await expect(app.locator('main')).not.toHaveAttribute('inert','');safe(state);
 });
 
 test('restricted IT keeps its approved equipment destinations and never exposes Owner More tools',async({page})=>{

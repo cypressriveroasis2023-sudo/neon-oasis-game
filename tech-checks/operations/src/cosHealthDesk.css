@@ -1,7 +1,7 @@
 /* COS Health (31 Dec 2026). Uses the Owner report's shell (.ord*); these are the parts it adds: the job rows with a
    state tag. Phone: one column. Desk (900px+): the rows pack into two columns. */
 .chd-facts{margin:0}
-.chd-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#090b10;border:1px solid var(--or-edge);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
+.chd-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#080707;border:1px solid var(--or-edge);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
 .chd-group[data-tone=bad]{border-top-color:var(--or-bad)}
 .chd-group[data-tone=bad] .chd-n{color:var(--or-bad);border-color:rgba(255,90,71,.45)}
 .chd-group[data-tone=warn]{border-top-color:#f0b440}
@@ -9,7 +9,7 @@
 .chd-group[data-tone=info]{border-top-color:var(--or-edge)}
 .chd-rows{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:minmax(0,1fr);column-gap:28px}
 .chd-rows>li{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--or-edge);min-width:0}
-.chd-state{flex:0 0 auto;min-width:86px;padding:5px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;text-align:center;letter-spacing:.02em;background:#090b10;border:1px solid var(--or-edge);color:var(--or-mute)}
+.chd-state{flex:0 0 auto;min-width:86px;padding:5px 8px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.2;text-align:center;letter-spacing:.02em;background:#080707;border:1px solid var(--or-edge);color:var(--or-mute)}
 .chd-rows>li[data-state=ok] .chd-state{color:#5fd597;border-color:rgba(95,213,151,.45)}
 .chd-rows>li[data-state=late] .chd-state,.chd-rows>li[data-state=failed] .chd-state{color:#fff;background:#b3261e;border-color:#ff5a47}
 .chd-what{display:flex;flex-direction:column;gap:2px;min-width:0}

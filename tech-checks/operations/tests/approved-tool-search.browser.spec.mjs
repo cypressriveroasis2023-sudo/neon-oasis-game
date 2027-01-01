@@ -49,18 +49,33 @@ test('missing results and Clear preserve focus, groups and tracker eligibility',
   await input.fill('[]');await expect(tools.locator('.operations-directory-links button')).toHaveCount(0);await tools.getByRole('button',{name:'Clear search',exact:true}).click();await input.fill('shop inventory');
   await expect(tools.getByRole('button',{name:'Shop inventory',exact:true})).toBeVisible();safe(state);
 });
-test('primary More selection and responsive drawer keyboard controls remain usable',async({page},info)=>{
+// 31 Dec 2026: the Owner's menus are the tray across the top (James: "tabs to be in a tray at the top so i dont hsve to go to
+// more"). All tools is its panel, the same at every width. The old More page above is still at its address.
+test('All tools in the tray: search, pin, keyboard and focus',async({page})=>{
   const {app,state}=await mount(page);
-  const mobile=info.project.use.viewport.width<=700;
-  const nav=app.getByRole('navigation',{name:mobile?'Mobile Operations navigation':'COS Operations',exact:true});
-  const more=nav.getByRole('button',{name:'More',exact:true});await expect(more).toHaveClass(/cos-approved-selected/);await expect(more).toHaveCSS('color','rgb(255, 255, 255)'); // 11 Dec 2026 (4b4f22f): selected is white with a glow, not a red block
-  await expect(nav.getByRole('button')).toHaveCount(mobile?7:6); // 6 Dec 2026: phone bar adds Power (Victron); 18 Dec: Vision is first on both
-  if(mobile){
-    await more.click();const menu=app.getByRole('dialog',{name:'Operations navigation'});await expect(menu).toBeVisible();
-    await expect(app.locator('main')).toHaveAttribute('inert','');const input=menu.getByRole('searchbox',{name:'Find a tool'});await input.fill('camera');await expect(menu.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
-    await input.press('Escape');await expect(menu).toHaveCount(0);await expect(more).toBeFocused();await expect(app.locator('main')).not.toHaveAttribute('inert','');
-  }else{await more.click();await expect(directory(app).getByRole('searchbox',{name:'Find a tool'})).toBeVisible();}
-  safe(state);
+  for(const name of ['COS Operations','Mobile Operations navigation'])await expect(app.getByRole('navigation',{name,exact:true})).toBeHidden();
+  const tray=app.getByRole('navigation',{name:'COS tray',exact:true}),all=app.getByRole('button',{name:'All tools',exact:true});
+  await expect(all).toHaveAttribute('aria-expanded','false');const reads=state.calls.length;
+  await all.click();const panel=app.getByRole('dialog',{name:'All tools',exact:true});await expect(panel).toBeVisible();await expect(all).toHaveAttribute('aria-expanded','true');
+  const input=panel.getByRole('searchbox',{name:'Find a tool'});await expect(input).toBeFocused();
+  await input.fill('  CAMERA ');await expect(panel.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
+  await input.fill('no-such-tool');await expect(panel.getByRole('status')).toContainText('No tool matches');
+  // Pin a tool: it joins the tray on this device; take it out again and it leaves.
+  await input.fill('idle');const pin=panel.getByRole('button',{name:/^(Pin|Take) Idle SIMs /});
+  await expect(pin).toHaveAttribute('aria-pressed','false');await pin.click();await expect(pin).toHaveAttribute('aria-pressed','true');
+  await expect(tray.getByRole('button',{name:'Idle SIMs',exact:true})).toHaveCount(1);
+  await pin.click();await expect(tray.getByRole('button',{name:'Idle SIMs',exact:true})).toHaveCount(0);
+  const box=await panel.boundingBox(),width=page.viewportSize().width;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(width+1);
+  await input.press('Escape');await expect(panel).toHaveCount(0);await expect(all).toBeFocused();
+  expect(state.calls.length).toBe(reads);safe(state);
+});
+test('a tool picked in All tools opens its own page and shows as a tab while you are there',async({page})=>{
+  const {app,state}=await mount(page);
+  await app.getByRole('button',{name:'All tools',exact:true}).click();const panel=app.getByRole('dialog',{name:'All tools',exact:true});
+  await panel.getByRole('searchbox',{name:'Find a tool'}).fill('cos health');await panel.getByRole('button',{name:'COS Health',exact:true}).click();
+  await expect(panel).toHaveCount(0);await expect.poll(()=>app.locator('body').evaluate(()=>location.hash)).toBe('#cos-health');
+  const tab=app.getByRole('navigation',{name:'COS tray',exact:true}).getByRole('button',{name:'COS Health',exact:true});
+  await expect(tab).toHaveAttribute('aria-current','page');safe(state);
 });
 test('a search result opens the unchanged exact Camera Health route',async({page})=>{
   const {app,state}=await mount(page),tools=directory(app);await tools.getByRole('searchbox',{name:'Find a tool'}).fill('camera');

@@ -138,10 +138,10 @@ export function makeScheduleView(box: HTMLElement, h: ElementBuilder, normalize:
 }
 
 export const SCHEDULE_CSS = `
-#schedBody{--sc-muted:#bdc7d7;--sc-rule:rgba(194,210,238,.16);line-height:1.4;overflow-wrap:anywhere}
+#schedBody{--sc-muted:#d1cdc3;--sc-rule:rgba(238,231,211,.16);line-height:1.4;overflow-wrap:anywhere}
 #schedBody .sc-gap{--sc-tone:#ff9296}
 #schedBody .sc-unlinked{--sc-tone:#f3c67e}
-#schedBody .sc-extra{--sc-tone:#96c9ff}
+#schedBody .sc-extra{--sc-tone:#eee7d3}
 #schedBody .sc-match{--sc-tone:#62e5a1}
 #schedBody .sc-all{--sc-tone:var(--cos-lux-strong)}
 #schedBody :is(button,summary){font:inherit;cursor:pointer;min-height:44px;touch-action:manipulation}
@@ -152,17 +152,17 @@ export const SCHEDULE_CSS = `
 #schedBody .sc-more{display:flex;align-items:center;gap:9px}
 #schedBody .sc-more:after,#schedBody .sc-details summary:after{content:"";width:7px;height:7px;margin:-3px 3px 0 0;transform:rotate(45deg);border:solid currentColor;border-width:0 2px 2px 0}
 #schedBody details[open]>summary .sc-more:after,#schedBody .sc-details[open] summary:after{transform:rotate(225deg);margin-top:4px}
-.sc-overview{padding:8px 16px 14px;border-radius:18px;background:linear-gradient(115deg,#1b202b,#10141c 70%,#25232a);border:1px solid var(--cos-lux-soft)}
+.sc-overview{padding:8px 16px 14px;border-radius:18px;background:linear-gradient(115deg,#151513,#0d0d0c 70%,#25232a);border:1px solid var(--cos-lux-soft)}
 .sc-heading{display:flex;align-items:center;gap:10px;font-weight:800;color:var(--cos-lux-strong)}
-.sc-heading .fi{--tone:#7fb0ff;width:30px;height:30px;border-radius:9px}
+.sc-heading .fi{--tone:#f2d680;width:30px;height:30px;border-radius:9px}
 .sc-heading .fi svg{width:18px;height:18px}
 .sc-about>div{margin:10px 0;padding:10px 0;border-block:1px solid var(--sc-rule);font-size:14px;color:var(--sc-muted)}
 #schedBody h2{margin:5px 0 2px;color:var(--sc-tone);letter-spacing:-.025em;font-size:clamp(22px,3vw,28px);line-height:1.2}
 .sc-totals{color:var(--sc-muted);font-size:14px}
 .sc-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0 0}
-#schedBody .sc-controls button{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:9px 12px;border-radius:13px;background:#151a24;border:1px solid var(--sc-rule);font-size:14px;line-height:1.25;font-weight:700;color:#e6ebf5;text-align:left}
+#schedBody .sc-controls button{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:9px 12px;border-radius:13px;background:#111110;border:1px solid var(--sc-rule);font-size:14px;line-height:1.25;font-weight:700;color:#f0eeeb;text-align:left}
 #schedBody .sc-controls button b{color:var(--sc-tone);font-weight:800;font-variant-numeric:tabular-nums;font-size:20px}
-#schedBody .sc-controls button[aria-pressed=true]{border-color:var(--sc-tone);background:color-mix(in srgb,var(--sc-tone) 15%,#10141f);box-shadow:inset 0 0 0 1px var(--sc-tone);color:white}
+#schedBody .sc-controls button[aria-pressed=true]{border-color:var(--sc-tone);background:color-mix(in srgb,var(--sc-tone) 15%,#0e0e0d);box-shadow:inset 0 0 0 1px var(--sc-tone);color:white}
 #schedBody .sc-controls .search{grid-area:2/1/3/4;width:100%;min-width:0;font-size:16px;padding:10px 12px;border-radius:13px;min-height:46px}
 .sc-count{margin:13px 2px 8px;font-size:14px;font-weight:650;color:var(--sc-muted)}
 .sc-results{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));align-items:start;padding-bottom:16px}
@@ -170,18 +170,18 @@ export const SCHEDULE_CSS = `
 .sc-card{min-width:0;background:var(--cos-card);border-radius:16px;border:1px solid var(--sc-rule);box-shadow:var(--cos-card-edge);padding:14px 15px 0}
 .sc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .sc-head>div{min-width:0}
-#schedBody .sc-head h3{margin:0;font-size:19px;line-height:1.25;color:#f5f7ff;font-weight:800;letter-spacing:-.015em}
-.sc-names{font-weight:650;font-size:15px;color:#e1e8f4}
+#schedBody .sc-head h3{margin:0;font-size:19px;line-height:1.25;color:#fcfbf8;font-weight:800;letter-spacing:-.015em}
+.sc-names{font-weight:650;font-size:15px;color:#edece8}
 #schedBody .sc-open{flex:none;font-size:14px;font-weight:750;padding:8px 13px;border:1px solid var(--cos-lux-soft);background:var(--cos-lux-faint);color:var(--cos-lux-strong);border-radius:12px}
 .sc-site{font-size:14px;color:var(--sc-muted);margin-top:5px}
 .sc-diff,.sc-status{display:block;color:var(--sc-tone);font-size:15px;margin-top:12px}
 .sc-diff{border-left:3px solid var(--sc-tone);padding:9px 11px;border-radius:3px 10px 10px 3px;background:color-mix(in srgb,var(--sc-tone) 8%,transparent)}
 .sc-metric{display:flex;flex-wrap:wrap;gap:2px 10px;justify-content:space-between;align-items:baseline;font-weight:700}
 .sc-metric span{font-size:14px}
-.sc-time{margin-top:4px;color:#f6f8ff;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;text-wrap:pretty}
+.sc-time{margin-top:4px;color:#fdfcf8;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums;text-wrap:pretty}
 .sc-details{margin-top:12px;border-top:1px solid var(--sc-rule);font-size:14px;color:var(--sc-muted)}
 .sc-read{padding:9px 0}
-.sc-read b{color:#eef1f7}
+.sc-read b{color:#f4f3f1}
 @media(max-width:720px){
   .sc-controls{grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
   .sc-controls button{grid-column:span 3}

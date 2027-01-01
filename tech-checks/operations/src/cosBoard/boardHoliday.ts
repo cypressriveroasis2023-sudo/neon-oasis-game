@@ -8,11 +8,11 @@
    through hooks.holiday (Tech Check cos-match-watchful, action "holiday", read only). Nothing here changes a camera. */
 
 export const HOLIDAY_CSS = `
-.hol{border:1px solid rgba(74,134,255,.45);background:linear-gradient(180deg,rgba(74,134,255,.12),rgba(10,27,51,.2))}
-.hol.t-bad{border-color:rgba(231,76,60,.6);background:linear-gradient(180deg,rgba(231,76,60,.12),rgba(10,27,51,.2))}
+.hol{border:1px solid rgba(212,175,55,.45);background:linear-gradient(180deg,rgba(212,175,55,.12),rgba(19,18,17,.2))}
+.hol.t-bad{border-color:rgba(231,76,60,.6);background:linear-gradient(180deg,rgba(231,76,60,.12),rgba(19,18,17,.2))}
 .hol .hol-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:2px 0 6px}
 .hol .hol-title{font-size:17px;font-weight:800;color:#ffffff;line-height:1.3}
-.hol .hol-tag{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:rgba(127,176,255,.18);color:#bcd6ff;white-space:nowrap}
+.hol .hol-tag{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:rgba(242,214,128,.18);color:#eee7d3;white-space:nowrap}
 .hol .hol-tag.on{background:rgba(46,204,113,.18);color:#5fdc93}.hol .hol-tag.warn{background:rgba(242,193,78,.18);color:#f2c14e}.hol .hol-tag.bad{background:rgba(231,76,60,.2);color:#ff8a7d}
 .hol .hol-line{margin:3px 0;font-size:14px;line-height:1.45}
 .hol .hol-line b{color:#ffffff}
@@ -20,7 +20,7 @@ export const HOLIDAY_CSS = `
 .hol .hol-note{margin:3px 0;font-size:13px;opacity:.82;line-height:1.4}
 .hol .hol-wins,.hol .hol-cams{list-style:none;margin:8px 0 4px;padding:0;display:grid;gap:4px}
 .hol .hol-wins li,.hol .hol-cams li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.04);font-size:14px}
-.hol .hol-wins li.now{background:rgba(74,134,255,.14);outline:1px solid rgba(74,134,255,.4)}
+.hol .hol-wins li.now{background:rgba(212,175,55,.14);outline:1px solid rgba(212,175,55,.4)}
 .hol .hol-wins li.done{opacity:.6}
 .hol .hol-wins .w-name,.hol .hol-cams .c-name{font-weight:700;color:#ffffff}
 .hol .hol-wins .w-when,.hol .hol-cams .c-state{font-variant-numeric:tabular-nums}

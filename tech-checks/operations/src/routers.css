@@ -1,20 +1,20 @@
-.router-overview{padding:20px;margin:16px 0}.router-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin:14px 0}.router-metrics>div{display:grid;gap:5px;border:1px solid var(--border,#34404e);border-radius:10px;padding:14px}.router-metrics b{font-size:25px}.router-metrics span,.router-caption{font-size:12px;color:var(--muted,#a4b3c7)}.router-overview p,.router-workspace p{line-height:1.5}
-.field-router-context{padding:12px 0;border-top:1px solid var(--border,#34404e);margin-top:14px}.field-router-context h3{margin:0 0 8px}.field-router-context p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}.router-map-note{padding:12px;border:1px solid var(--border,#34404e);border-radius:8px;font-size:13px}.router-map-note button{margin-top:8px}
+.router-overview{padding:20px;margin:16px 0}.router-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin:14px 0}.router-metrics>div{display:grid;gap:5px;border:1px solid var(--border,#3e3828);border-radius:10px;padding:14px}.router-metrics b{font-size:25px}.router-metrics span,.router-caption{font-size:12px;color:var(--muted,#c0baab)}.router-overview p,.router-workspace p{line-height:1.5}
+.field-router-context{padding:12px 0;border-top:1px solid var(--border,#3e3828);margin-top:14px}.field-router-context h3{margin:0 0 8px}.field-router-context p{font-size:12px;line-height:1.5;overflow-wrap:anywhere}.router-map-note{padding:12px;border:1px solid var(--border,#3e3828);border-radius:8px;font-size:13px}.router-map-note button{margin-top:8px}
 .router-badge{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:700;border-radius:999px;padding:4px 8px}
 .router-badge::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
 .router-online{background:#15352d;color:#83d6ad}.router-offline{background:#3e202b;color:#ff8a93}
-.router-unknown,.router-in_shop{background:#1f2a3b;color:#c0cee0}
+.router-unknown,.router-in_shop{background:#1b1b19;color:#d7d3c9}
 
 /* InHand uses the Fleet board's type, cards and buttons. Scope the exceptions to
    the global Operations button/selected styles to this panel, including its dialog. */
 #root#root#root .operations-shell .router-workspace {
   --r-font:'COS Board Inter',system-ui,sans-serif;
   --r-head:'COS Board Inter Tight',var(--r-font);
-  --r-muted:#b0bbca;
+  --r-muted:#c6c1b4;
   --r-line:var(--cos-lux-faint);
   --r-edge:1px solid var(--r-line);
   --r-gold-shadow:0 6px 18px -8px var(--cos-lux-soft),inset 0 1px 0 #fff7;
-  --r-up:#34d399;--r-down:#fb6677;--r-review:#b3bfd0;--r-shop:#78b7ff;
+  --r-up:#34d399;--r-down:#fb6677;--r-review:#cac5b9;--r-shop:#eee7d3;
   font:15px/1.45 var(--r-font);
   color:var(--cos-ink);
   margin:0;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;
@@ -33,7 +33,7 @@
 }
 #root#root#root .router-workspace :is(button,a){cursor:pointer;touch-action:manipulation;padding:10px 14px}
 #root#root#root .router-workspace :is(select,input,textarea){
-  font-size:16px!important;font-weight:500!important;background-color:#03060c!important;color:var(--cos-ink)!important;
+  font-size:16px!important;font-weight:500!important;background-color:#050404!important;color:var(--cos-ink)!important;
   border:1px solid #7d7260!important;width:100%;padding:10px 12px;
 }
 #root#root#root .router-workspace select{white-space:nowrap!important;text-overflow:ellipsis;cursor:pointer}
@@ -46,7 +46,7 @@
 }
 #root#root#root .router-workspace a{color:var(--cos-lux-strong)!important;text-align:center;background:var(--cos-lux-faint)!important}
 #root#root#root .router-workspace :is(.rc-primary,.rc-fix){
-  color:var(--cos-gold-button-ink)!important;background:var(--cos-gold-button)!important;
+  color:var(--cos-gold-button-ink)!important;background:var(--cos-gold-button) #d4af37!important;
   font-weight:800!important;box-shadow:var(--r-gold-shadow)!important;border:1px solid #fff3!important
 }
 #root#root#root .router-workspace button:disabled{cursor:default;opacity:.57}
@@ -66,9 +66,9 @@
 .router-workspace .router-icon{display:grid;place-items:center;flex:none}
 .router-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
 .router-workspace .panelhead>.ri-router{--tone:#22c3e6;width:46px;height:46px}
-#root#root#root .router-workspace .panelhead>.ri-router svg{width:26px;height:26px;color:#03060c!important}
+#root#root#root .router-workspace .panelhead>.ri-router svg{width:26px;height:26px;color:#050404!important}
 .router-workspace .panelhead>.router-icon,.router-workspace .router-shortcuts .router-icon{
-  color:#03060c;border-radius:12px;
+  color:#050404;border-radius:12px;
   background:linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone) 60%,transparent),inset 0 1px 0 #fff7;
 }
@@ -90,18 +90,18 @@
 .router-shortcuts{grid-template-columns:repeat(3,minmax(0,1fr))}
 .router-shortcuts>button:nth-child(1){--tone:#ff9b50}
 .router-shortcuts>button:nth-child(2){--tone:#ff7785}
-.router-shortcuts>button:nth-child(3){--tone:#9890ff}
+.router-shortcuts>button:nth-child(3){--tone:#eee7d3}
 #root#root#root .router-workspace .router-shortcuts>button{
   position:relative;display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:68px!important;
-  color:#f4f6fa!important;font-weight:800!important;border-radius:var(--cos-radius)!important;
-  background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--tone) 27%,transparent),transparent 75%),linear-gradient(#171c27,#10141c)!important;
+  color:#f8f7f6!important;font-weight:800!important;border-radius:var(--cos-radius)!important;
+  background:radial-gradient(120% 90% at 50% 0%,color-mix(in srgb,var(--tone) 27%,transparent),transparent 75%),linear-gradient(#131211,#0d0d0c)!important;
   border:1px solid color-mix(in srgb,var(--tone) 42%,transparent)!important;
   box-shadow:0 10px 22px -14px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 #ffffff12!important;
 }
 .router-shortcuts .router-icon{width:38px;height:38px}
 #root#root#root .router-workspace .router-shortcuts>button[aria-pressed=true]{border-color:var(--tone)!important;box-shadow:inset 0 0 0 2px var(--tone)!important}
 #root#root#root .router-workspace .router-shortcuts small{
-  margin-left:auto;border-radius:100px;background:#07090dbb;font-weight:800;font-size:14px;
+  margin-left:auto;border-radius:100px;background:#060606bb;font-weight:800;font-size:14px;
   color:color-mix(in srgb,var(--tone) 55%,#fff);padding:3px 9px;
 }
 /* Search, filters and the unit list */
@@ -133,7 +133,7 @@
 .router-detail dl,.router-match{display:grid;gap:10px}
 .router-detail dl>div{display:grid;grid-template-columns:minmax(100px,1fr) minmax(0,1.6fr);gap:10px;border-bottom:1px solid var(--cos-hair);padding-bottom:9px}
 .router-detail dd{font-size:14px;font-weight:650}
-.router-match{background:#07090d70;border-radius:12px;padding:12px}
+.router-match{background:#06060670;border-radius:12px;padding:12px}
 .router-match b,.router-help b{color:var(--cos-lux-strong)}
 .router-help summary{cursor:pointer;list-style:none;min-height:44px}
 .router-help summary span{font-size:13px;color:var(--r-muted)}
@@ -163,20 +163,20 @@
 }
 .router-workspace .rc-outcome svg{flex:none}
 #root#root#root .router-workspace .rc-outcome strong{display:block;color:inherit;font:800 20px/1.2 var(--r-head)}
-#root#root#root .router-workspace .rc-outcome small{display:block;margin-top:3px;font-size:13px;color:#d3dce7}
-#root#root#root .router-workspace .rc-step{font-size:15px;line-height:1.5;color:#eef1f7;font-weight:600}
+#root#root#root .router-workspace .rc-outcome small{display:block;margin-top:3px;font-size:13px;color:#e2dfd8}
+#root#root#root .router-workspace .rc-step{font-size:15px;line-height:1.5;color:#f4f3f1;font-weight:600}
 .router-workspace .rc-footer,.router-workspace .rc-pick{display:flex;align-items:center;gap:10px}
 .router-workspace .rc-footer>*{flex:1}
 .router-check .rc-pick select{flex:1}
 .router-workspace .router-repair{
   width:min(500px,95vw);max-width:95vw;max-height:90vh;max-height:90dvh;margin:auto;
   overflow:auto;overscroll-behavior:contain;border:1px solid var(--cos-lux-soft);border-radius:20px;
-  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#12284a,transparent 60%),#07090d;
+  padding:0 14px 14px;background:radial-gradient(900px 520px at 70% -10%,#1c1b19,transparent 60%),#060606;
   color:var(--cos-ink);box-shadow:0 12px 60px #0009;scroll-padding-top:76px;
 }
 .router-workspace .router-repair[open]{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
-.router-repair::backdrop{background:#040912cc}
-.router-repair .rc-dialog-head{flex-wrap:nowrap;position:sticky;top:0;z-index:1;background:#11151d;padding:10px 0;border-bottom:var(--r-edge)}
+.router-repair::backdrop{background:#070606cc}
+.router-repair .rc-dialog-head{flex-wrap:nowrap;position:sticky;top:0;z-index:1;background:#0e0e0d;padding:10px 0;border-bottom:var(--r-edge)}
 .router-workspace .rc-notice{padding:12px;border-radius:12px;background:#ffffff0c}
 #root#root#root .router-workspace :is(.operations-error,.rc-notice[role=alert]){color:#ffb3b9}
 #root#root#root .router-workspace .router-ok{color:var(--r-up)}

@@ -139,6 +139,8 @@ export async function mount(page, fixture = {manager: manager()}, feed = report)
     const headers = {'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'authorization, content-type'};
     if (url.pathname.endsWith('/functions/v1/cos-unit-camera-status')) return route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers}) : route.fulfill({headers, json: feed});
     if (url.pathname.endsWith('/functions/v1/cos-mhelp-schedule')) return route.request().method() === 'OPTIONS' ? route.fulfill({status: 204, headers}) : fixture.schedule ? route.fulfill({headers, json: fixture.schedule}) : route.fulfill({status: 503, headers, json: {error: 'unavailable'}});
+    // A test may answer other COS servers itself (Home reads the SD check, Investigate and more). True = answered.
+    if (fixture.extra && await fixture.extra(route, url, headers)) return;
     if (url.href !== edge) return route.abort('blockedbyclient');
     if (route.request().method() === 'OPTIONS') return route.fulfill({status: 204, headers});
     const request = route.request().postDataJSON();
@@ -147,10 +149,13 @@ export async function mount(page, fixture = {manager: manager()}, feed = report)
       : request.path === '/api/routers' ? {items: [], source: 'camera_health', gpsAvailable: false, generatedAt: fresh} : {items: []};
     return route.fulfill({headers, json: data});
   });
-  await page.goto('/tech-checks/');
+  // COS opens on Home, the manager view, since 31 Dec 2026. These tests are about the board, so they ask for Fleet the
+  // way a Fleet link does; a test of Home itself passes home: true and gets the first screen as the Owner does.
+  await page.goto('/tech-checks/' + (fixture.home ? '' : '?fleetDashboard=1'));
   const frame = page.frameLocator('#cosOperationsFrame');
   const host = frame.locator('.cos-board-host');
-  await expect(host).toBeVisible();
+  if (fixture.home) await expect(frame.getByRole('region', {name: 'Home', exact: true})).toBeVisible();
+  else await expect(host).toBeVisible();
   return {frame, host, errors};
 }
 // The board draws inside a closed shadow root. Tests read it through the host's own handle.

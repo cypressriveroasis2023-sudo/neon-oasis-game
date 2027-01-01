@@ -55,13 +55,14 @@ test('Owner retains full navigation and location history',async({page})=>{
  await frame.getByRole('button',{name:'Edit / verify installation →'}).click();
  await expect.poll(()=>calls.some(c=>c.path.endsWith('/history'))).toBe(true);
  await frame.getByRole('button',{name:'Close unit details'}).click();
- const mobile=frame.getByRole('navigation',{name:'Mobile Operations navigation',exact:true});
- const phone=await mobile.isVisible();const nav=phone?mobile:frame.getByRole('navigation',{name:'COS Operations',exact:true});
- await nav.getByRole('button',{name:'More',exact:true}).click();
- const menu=frame.getByRole('dialog',{name:'Operations navigation',exact:true});
- const tools=phone?menu:frame.locator('main');
- await expect(tools.getByRole('region',{name:'Operations workspaces',exact:true})).toBeVisible();
- if(phone){await menu.getByRole('button',{name:/Close menu/}).click();await expect(menu).toHaveCount(0);}
+ // 31 Dec 2026: the Owner's menu is the tray across the top at every width; All tools is what More was.
+ const nav=frame.getByRole('navigation',{name:'COS tray',exact:true});
+ await frame.getByRole('button',{name:'All tools',exact:true}).click();
+ const menu=frame.getByRole('dialog',{name:'All tools',exact:true});
+ await expect(menu).toBeVisible();
+ await expect(menu.getByRole('searchbox',{name:'Find a tool',exact:true})).toBeVisible();
+ await expect(menu.getByRole('button',{name:'InHand Routers',exact:true})).toBeVisible();
+ await menu.getByRole('button',{name:/^Close/}).click();await expect(menu).toHaveCount(0);
  await expect(nav.getByRole('button',{name:'Team',exact:true})).toBeVisible();
  expect(calls.every(c=>c.method==='GET')).toBe(true);
 });

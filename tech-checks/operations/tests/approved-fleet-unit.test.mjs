@@ -96,6 +96,9 @@ for (const [name,sha] of Object.entries(expected)) test('unit presentation prese
  let bytes=restored===null?current:restored;
  if(name==='workspaceNavigation.ts'){
   for(const [after,before] of [
+   // Home, the manager view (Dec. 31), is reached from the tray, not the generic groups. Two declarations. Reverse them first.
+   ["'Text customers','COS Health','Home','Dispatch'","'Text customers','COS Health','Dispatch'"],
+   ["'Idle SIMs','New install','Text customers','COS Health','Home'];","'Idle SIMs','New install','Text customers','COS Health'];"],
    // COS Health (Dec. 31) is a More-only route too. Its label is its name, so two declarations. Reverse them first.
    ["'Idle SIMs','New install','Text customers','COS Health','Dispatch'","'Idle SIMs','New install','Text customers','Dispatch'"],
    ["'Alarm Report','Idle SIMs','New install','Text customers','COS Health'];","'Alarm Report','Idle SIMs','New install','Text customers'];"],

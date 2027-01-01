@@ -29,7 +29,8 @@ for(const kind of ['owner','verified-it','daily-it'])test(kind+' troubleshooting
   const data=request.path==='/api/session'?{authorized:true,legacyOwner:kind==='owner',role:kind==='owner'?'Owner':'IT',name:'Synthetic operator',features:{fleetAccess:true}}:request.path==='/api/product-connections'?fixture.connections:request.path==='/api/field-map'?fixture.field:request.path==='/api/camera-health/summary-v3'?fixture.health:request.path==='/api/routers'?{items:[],source:'camera_health',gpsAvailable:false,generatedAt:fixture.fresh}:{items:[]};
   return route.fulfill({headers,contentType:'application/json',body:JSON.stringify(data)});
  });
- await page.goto('/diagnostics-host');if(kind==='verified-it')await page.getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
+ // 31 Dec 2026: the Owner's first screen is Home, so this test of Fleet opens the app the way a Fleet link does.
+ await page.goto('/diagnostics-host'+(kind==='owner'?'?fleetDashboard=1':''));if(kind==='verified-it')await page.getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
  const app=page.frameLocator('iframe');
  const primary=app.getByRole('region',{name:'Fleet units in view',exact:true});
  await expect(primary.locator('[data-product-id="1001"]')).toContainText('Helios 1');
