@@ -1,6 +1,6 @@
 /* View as IT / Service: the bar over the real Tech Check page, in the COS look. Status colours stay status colours. */
 html.cos-view-as-open,html.cos-view-as-open body{overflow:hidden!important}
-.cos-view-as{position:fixed;inset:0;z-index:999900;display:flex;flex-direction:column;background:#050505;color:#f6f7fa;font:16px/1.35 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+.cos-view-as{position:fixed;inset:0;z-index:999900;display:flex;flex-direction:column;background:#050505;color:#f7f5f0;font:16px/1.35 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
 .cos-view-as[hidden]{display:none}
 .cos-view-as-bar{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px 12px;
   padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left));

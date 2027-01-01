@@ -1,5 +1,5 @@
 /* Start screen: the COS look (graphite cards, champagne edges, gold kicker). Big buttons for a phone in the sun. */
-.sh-panel{--lux:#e2b544;--lux-soft:rgba(226,181,68,.34);--lux-faint:rgba(226,181,68,.14);--ink:#f1f4f8;--mute:#98a1b0;
+.sh-panel{--lux:#e2b544;--lux-soft:rgba(226,181,68,.34);--lux-faint:rgba(226,181,68,.14);--ink:#f5f3ee;--mute:#b9b3a3;
   margin:10px 0 16px;padding:16px;border:1px solid var(--lux-soft);border-radius:18px;color:var(--ink);
   background:radial-gradient(130% 90% at 0% 0%,#1a1a1a 0%,#111111 60%,#0a0a0a 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28);font-family:system-ui,Arial,sans-serif;box-sizing:border-box}
 .sh-panel[hidden]{display:none}
@@ -7,30 +7,30 @@
 .sh-title{margin:4px 0 12px;font:800 26px/1.2 system-ui;color:var(--ink)}
 .sh-list{display:grid;gap:10px}
 .sh-job{display:flex;align-items:center;gap:14px;width:100%;min-height:76px;padding:12px 14px;border-radius:14px;border:1px solid var(--lux-faint,rgba(226,181,68,.14));
-  background:#141414;color:#f1f4f8;text-align:left;cursor:pointer;box-sizing:border-box;font:inherit}
+  background:#141414;color:#f5f3ee;text-align:left;cursor:pointer;box-sizing:border-box;font:inherit}
 .sh-job:hover,.sh-job:focus-visible{border-color:#e2b544;outline:none}
 .sh-panel .sh-icon{width:46px;height:46px}
 .sh-text{display:flex;flex-direction:column;gap:3px;min-width:0}
 .sh-text strong{font:800 19px/1.25 system-ui;color:#ffffff;overflow-wrap:anywhere}
-.sh-text small{font:600 15px/1.3 system-ui;color:#98a1b0}
+.sh-text small{font:600 15px/1.3 system-ui;color:#b9b3a3}
 .sh-where{min-height:60px;background:transparent}
 .sh-where .sh-text strong{font-size:17px}
 .sh-sheet{color-scheme:dark;width:min(560px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;padding:0 16px 24px;border:1px solid rgba(226,181,68,.34);border-radius:16px;
-  background:radial-gradient(900px 520px at 70% -10%,#1a1a1a 0%,transparent 60%),#050505;color:#f1f4f8;font:17px/1.45 system-ui;box-sizing:border-box}
+  background:radial-gradient(900px 520px at 70% -10%,#1a1a1a 0%,transparent 60%),#050505;color:#f5f3ee;font:17px/1.45 system-ui;box-sizing:border-box}
 .sh-sheet::backdrop{background:rgba(0,0,0,.94)}
 .sh-bar{display:flex;align-items:center;gap:10px;position:sticky;top:0;padding:12px 0;background:#0b0b0b;border-bottom:1px solid rgba(226,181,68,.34);z-index:1}
 .sh-bar h2{flex:1;margin:0;font:800 21px/1.2 system-ui}
-.sh-close{min-width:52px;min-height:52px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:transparent;color:#f1f4f8;font-size:22px;cursor:pointer}
+.sh-close{min-width:52px;min-height:52px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:transparent;color:#f5f3ee;font-size:22px;cursor:pointer}
 .sh-body{display:grid;gap:10px;padding-top:14px}
-.sh-body>small{color:#98a1b0;padding:0 4px}
+.sh-body>small{color:#b9b3a3;padding:0 4px}
 .sh-input{display:block;width:100%;min-height:58px;padding:12px 14px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:#0d0d0d;color:#f5f3ee;font:700 20px/1.3 system-ui;box-sizing:border-box}
 .sh-input:focus{outline:3px solid #e2b544;outline-offset:1px}
-.sh-note{color:#98a1b0;margin:6px 2px}
+.sh-note{color:#b9b3a3;margin:6px 2px}
 .sh-unit{border:1px solid rgba(226,181,68,.14);border-radius:14px;padding:12px 14px;background:#111111}
 .sh-unit h3{margin:0 0 6px;font:800 20px/1.25 system-ui;color:#ffffff}
 .sh-now{margin:4px 0;font-weight:800}
 .sh-live{color:#8be0ad}
-.sh-unit small{display:block;color:#98a1b0}
+.sh-unit small{display:block;color:#b9b3a3}
 .sh-history{margin:10px 0 0;padding-left:20px;color:#c9ccd3}
 .sh-history li{margin:4px 0}
 @media (max-width:640px){.sh-sheet{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:0 14px calc(24px + env(safe-area-inset-bottom))}.sh-bar{padding-top:calc(10px + env(safe-area-inset-top))}}
@@ -38,14 +38,14 @@
 /* The Service and IT homes style every button (red, 44px, 14px text) with !important; the start screen keeps its own look. */
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel{grid-column:1/-1!important;width:auto!important;margin:10px 0 18px!important;max-width:none!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-job{display:flex!important;align-items:center!important;gap:14px!important;width:100%!important;min-height:76px!important;padding:12px 14px!important;
-  border-radius:14px!important;border:1px solid rgba(226,181,68,.14)!important;background:#141414!important;color:#f1f4f8!important;text-align:left!important;
+  border-radius:14px!important;border:1px solid rgba(226,181,68,.14)!important;background:#141414!important;color:#f5f3ee!important;text-align:left!important;
   box-shadow:none!important;font-size:inherit!important;line-height:1.3!important;white-space:normal!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-job:hover,html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-job:focus-visible{border-color:#e2b544!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-where{min-height:60px!important;background:transparent!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-text strong{font:800 19px/1.25 system-ui!important;color:#ffffff!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-where .sh-text strong{font-size:17px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-text small{font:600 15px/1.3 system-ui!important;color:#98a1b0!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-title{color:#f1f4f8!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-text small{font:600 15px/1.3 system-ui!important;color:#b9b3a3!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-title{color:#f5f3ee!important}
 @media (min-width:700px){html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-list{grid-template-columns:repeat(2,minmax(0,1fr))}html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-where{grid-column:1/-1}}
 
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .cl-ico{width:46px!important;height:46px!important;border-radius:12px!important}
@@ -61,7 +61,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile,.sh-
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:active,.sh-panel .sh-tile:active{transform:translateY(1px);border-color:#e2b544!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico,.sh-panel .sh-tile .sh-icon{width:60px!important;height:60px!important;border-radius:16px!important;flex:none}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico svg,.sh-panel .sh-tile .cl-ico svg{width:36px!important;height:36px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text strong,.sh-panel .sh-tile .sh-text strong{font:800 21px/1.18 system-ui!important;color:#f1f4f8!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text strong,.sh-panel .sh-tile .sh-text strong{font:800 21px/1.18 system-ui!important;color:#f5f3ee!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text small,.sh-panel .sh-tile .sh-text small{font:600 15px/1.3 system-ui!important;color:#a9b1bf!important}
 /* A tile that runs the full width: icon beside the words. */
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-wide,.sh-panel .sh-tile.sh-wide{grid-column:1/-1!important;flex-direction:row!important;align-items:center!important;gap:16px!important;min-height:112px!important;padding-right:74px!important}
@@ -91,7 +91,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile.sh-hot {padding-right:58px!important}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-icon {width:48px!important;height:48px!important}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) {display:inline-flex!important;align-items:center;gap:8px;min-height:48px!important;width:auto!important;background:#171717!important;color:#f1f4f8!important;font:650 16px/1.2 system-ui!important}
+  html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) {display:inline-flex!important;align-items:center;gap:8px;min-height:48px!important;width:auto!important;background:#171717!important;color:#f5f3ee!important;font:650 16px/1.2 system-ui!important}
   .sh-tools .cl-ico,.sh-records-back .cl-ico {width:24px;height:24px}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone]:not([data-sh-records]) .sh-records-back,
   html body #appView #cosITDailyHost .sh-panel[data-sh-records] > :not(.sh-records-back),
@@ -110,7 +110,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   #wlSvcTruckInventory[data-sh-daily] .cos-daily-evidence {display:contents}
   #wlSvcTruckInventory[data-sh-daily] > [data-wl-home] {order:-3}
   [data-sh-daily-head] {order:-2;padding:12px 0}
-  [data-sh-daily-head] h2 {margin:4px 0 8px;color:#f1f4f8;font:750 24px/1.2 system-ui}
+  [data-sh-daily-head] h2 {margin:4px 0 8px;color:#f5f3ee;font:750 24px/1.2 system-ui}
   .sh-daily-nav {display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
   .sh-daily-nav button {flex:1;min-height:52px}
   .sh-daily-feedback {flex-basis:100%;color:#ffb7bc}.sh-daily-feedback:empty{display:none}
@@ -120,7 +120,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
   html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head > h2,
   html body #appView #view-svc #wlInspection .wl-question:has(.sh-inspection-question) > .qtext {display:none!important}
   html body #appView #view-svc #wlInspection:has(.sh-inspection-question) > .wl-head {background:transparent!important;border:0!important;box-shadow:none!important;padding:8px 4px!important}
-  html body #appView #view-svc #wlInspection .wl-question h2.sh-inspection-question {margin:0 0 16px!important;color:#f1f4f8!important;font:750 25px/1.24 system-ui!important;text-transform:none!important}
+  html body #appView #view-svc #wlInspection .wl-question h2.sh-inspection-question {margin:0 0 16px!important;color:#f5f3ee!important;font:750 25px/1.24 system-ui!important;text-transform:none!important}
 }
 
 /* ---- One look with COS (James, 15 Dec 2026: "Tech check on COS needs to match COS theme now ... big large buttons that are
@@ -129,33 +129,33 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
 .sh-panel{--sh-glow:#2fd3a6}
 .sh-panel :is(.sh-job,.sh-tools button,.sh-records-back),.sh-sheet .sh-job{--sh-tone:#e2b544}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="outToTech"]){--sh-tone:#e2b544}
-:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="outToSite"]){--sh-tone:#b18cff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="outToSite"]){--sh-tone:#e2b544}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="checkIn"]){--sh-tone:#2fd3a6}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="signFor"]){--sh-tone:#2fd3a6}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="truckCheck"]){--sh-tone:#2fd3a6}
-:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="inventory"]){--sh-tone:#7d8bff}
-:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="handOver"]){--sh-tone:#22c3e6}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="inventory"]){--sh-tone:#e2b544}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="handOver"]){--sh-tone:#e2b544}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="truck"]){--sh-tone:#e2b544}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="bringBack"]){--sh-tone:#ff9b50}
-:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="whereIs"]){--sh-tone:#b18cff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="whereIs"]){--sh-tone:#e2b544}
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="install"]){--sh-tone:#e2b544}
 /* Tiles side by side get colours that tell them apart (IT: blue out, green in, cyan waiting; Service: green day, blue from IT, cyan move). */
-.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="waiting"]{--sh-tone:#22c3e6}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="waiting"]{--sh-tone:#e2b544}
 .sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="get"]{--sh-tone:#e2b544}
-.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="where"]{--sh-tone:#7d8bff}
-.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="tests"]{--sh-tone:#a78bfa}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="where"]{--sh-tone:#e2b544}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="tests"]{--sh-tone:#e2b544}
 html body :is(.sh-panel,.sh-sheet) :is(.sh-job,.sh-tools button,.sh-records-back) .cl-ico.cl-ico{--tone:var(--sh-tone)}
 
 /* The panel: the COS graphite with a Tech Check (green) edge light, like its side menu tile */
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board,.sh-panel.sh-board{padding:18px 16px 16px!important;border:1px solid rgba(255,255,255,.07)!important;border-radius:20px!important;
-  background:radial-gradient(120% 70% at 0% 0%,color-mix(in srgb,var(--sh-glow) 12%,transparent),transparent 60%),linear-gradient(180deg,#131313,#0b0e14)!important;
+  background:radial-gradient(120% 70% at 0% 0%,color-mix(in srgb,var(--sh-glow) 12%,transparent),transparent 60%),linear-gradient(180deg,#131313,#0d0d0d)!important;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.05),0 16px 30px -20px rgba(0,0,0,.8)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-kicker,.sh-board .sh-kicker{color:#7fe8c8!important;color:color-mix(in srgb,var(--sh-glow) 70%,#fff)!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-title,.sh-board .sh-title{font:850 28px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.015em!important;color:#f6f7fa!important;margin:6px 0 16px!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-title,.sh-board .sh-title{font:850 28px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.015em!important;color:#f7f5f0!important;margin:6px 0 16px!important}
 
 /* A job tile: the COS Board shortcut card. Tone edge, a soft glow of the tone from the top, the glowing icon tile. */
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile,.sh-panel .sh-tile{
-  border:1px solid color-mix(in srgb,var(--sh-tone) 42%,transparent)!important;border-radius:20px!important;color:#f6f7fa!important;
+  border:1px solid color-mix(in srgb,var(--sh-tone) 42%,transparent)!important;border-radius:20px!important;color:#f7f5f0!important;
   background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--sh-tone) 26%,transparent),transparent 70%),linear-gradient(180deg,#171717,#101010)!important;
   box-shadow:0 12px 24px -14px color-mix(in srgb,var(--sh-tone) 80%,transparent),inset 0 1px 0 rgba(255,255,255,.07)!important;transition:transform .12s,box-shadow .12s}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:is(:hover,:focus-visible),.sh-panel .sh-tile:is(:hover,:focus-visible){border-color:var(--sh-tone)!important;outline:none!important;
@@ -163,8 +163,8 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:is(:
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile:active,.sh-panel .sh-tile:active{transform:translateY(1px) scale(.995);border-color:var(--sh-tone)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico,.sh-panel .sh-tile .cl-ico{width:64px!important;height:64px!important;border-radius:18px!important;flex:none}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .cl-ico svg,.sh-panel .sh-tile .cl-ico svg{width:36px!important;height:36px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text strong,.sh-panel .sh-tile .sh-text strong{font:850 22px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.01em!important;color:#f6f7fa!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text small,.sh-panel .sh-tile .sh-text small{font:650 16px/1.3 system-ui,Arial,sans-serif!important;color:#c3cad6!important;color:color-mix(in srgb,var(--sh-tone) 40%,#d3dae5)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text strong,.sh-panel .sh-tile .sh-text strong{font:850 22px/1.15 system-ui,Arial,sans-serif!important;letter-spacing:-.01em!important;color:#f7f5f0!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile .sh-text small,.sh-panel .sh-tile .sh-text small{font:650 16px/1.3 system-ui,Arial,sans-serif!important;color:#cfc9bb!important;color:color-mix(in srgb,var(--sh-tone) 40%,#dedacf)!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-where,.sh-panel .sh-tile.sh-where{background:radial-gradient(120% 95% at 50% 0%,color-mix(in srgb,var(--sh-tone) 16%,transparent),transparent 70%),linear-gradient(180deg,#151515,#0e0e0e)!important}
 /* Something waits: the gold number, and the card lights up in its own colour */
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-hot,.sh-panel .sh-tile.sh-hot{border:2px solid var(--sh-tone)!important;
@@ -187,7 +187,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-h
   /* Completed and More tools: two big buttons side by side under the jobs */
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools{display:grid!important;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back){display:flex!important;align-items:center!important;gap:12px!important;width:100%!important;min-height:64px!important;padding:10px 14px!important;
-    border-radius:16px!important;border:1px solid color-mix(in srgb,var(--sh-tone) 34%,transparent)!important;background:linear-gradient(180deg,#161616,#101010)!important;color:#f6f7fa!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-align:left!important}
+    border-radius:16px!important;border:1px solid color-mix(in srgb,var(--sh-tone) 34%,transparent)!important;background:linear-gradient(180deg,#161616,#101010)!important;color:#f7f5f0!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-align:left!important}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) .cl-ico{width:38px!important;height:38px!important;border-radius:12px!important;flex:none}
   html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] :is(.sh-tools button,.sh-records-back) .cl-ico svg{width:22px!important;height:22px!important}
 }
@@ -203,20 +203,20 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel .sh-tile.sh-h
 /* Sheets (Check a unit in, Which daily check?, More tools): each choice is a big COS menu row in its own colour */
 .sh-sheet{border-color:rgba(255,255,255,.08)!important;background:radial-gradient(900px 520px at 70% -10%,#1a1a1a 0%,transparent 60%),#050505!important}
 .sh-sheet .sh-bar{background:#0b0b0b!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
-.sh-sheet .sh-bar h2{font:850 23px/1.2 system-ui,Arial,sans-serif!important;color:#f6f7fa!important;letter-spacing:-.01em}
-.sh-sheet .sh-close{min-width:56px!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:#141414!important;color:#f6f7fa!important;font-size:22px!important}
+.sh-sheet .sh-bar h2{font:850 23px/1.2 system-ui,Arial,sans-serif!important;color:#f7f5f0!important;letter-spacing:-.01em}
+.sh-sheet .sh-close{min-width:56px!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.14)!important;background:#141414!important;color:#f7f5f0!important;font-size:22px!important}
 .sh-sheet .sh-body{gap:12px}
-.sh-sheet .sh-job{position:relative;overflow:hidden;min-height:92px;gap:16px;padding:14px 50px 14px 20px;border-radius:18px;border:1px solid color-mix(in srgb,var(--sh-tone) 38%,transparent);color:#f6f7fa;
+.sh-sheet .sh-job{position:relative;overflow:hidden;min-height:92px;gap:16px;padding:14px 50px 14px 20px;border-radius:18px;border:1px solid color-mix(in srgb,var(--sh-tone) 38%,transparent);color:#f7f5f0;
   background:linear-gradient(120deg,color-mix(in srgb,var(--sh-tone) 16%,transparent),transparent 62%),linear-gradient(180deg,#171717,#101010);box-shadow:0 12px 24px -18px color-mix(in srgb,var(--sh-tone) 90%,transparent)}
 .sh-sheet .sh-job::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--sh-tone);box-shadow:0 0 16px var(--sh-tone)}
 .sh-sheet .sh-job::after{content:"";position:absolute;right:20px;top:50%;width:12px;height:12px;margin-top:-6px;border:solid color-mix(in srgb,var(--sh-tone) 70%,#fff);border-width:3px 3px 0 0;transform:rotate(45deg);border-radius:2px}
 .sh-sheet .sh-job:is(:hover,:focus-visible){border-color:var(--sh-tone);outline:none}
 .sh-sheet .sh-job .cl-ico{width:54px;height:54px;border-radius:16px;flex:none}
 .sh-sheet .sh-job .cl-ico svg{width:30px;height:30px}
-.sh-sheet .sh-job .sh-text strong{font:850 20px/1.2 system-ui,Arial,sans-serif;color:#f6f7fa}
-.sh-sheet .sh-job .sh-text small{font:650 15.5px/1.3 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--sh-tone) 40%,#d3dae5)}
+.sh-sheet .sh-job .sh-text strong{font:850 20px/1.2 system-ui,Arial,sans-serif;color:#f7f5f0}
+.sh-sheet .sh-job .sh-text small{font:650 15.5px/1.3 system-ui,Arial,sans-serif;color:color-mix(in srgb,var(--sh-tone) 40%,#dedacf)}
 .sh-sheet .sh-unit{border-radius:16px;border-color:rgba(255,255,255,.09);background:linear-gradient(180deg,#141414,#101010)}
-.sh-sheet .sh-unit h3{color:#f6f7fa}
+.sh-sheet .sh-unit h3{color:#f7f5f0}
 .sh-sheet .sh-input{min-height:62px;font-size:21px;border-radius:14px}
 
 /* Small fixes from the look pictures: the kicker sits at the left edge everywhere; the two tool buttons stack when the
@@ -228,7 +228,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel.sh-board .sh-
 }
 /* Back to Tech Check over the receipt: a COS back button, not the old red bar */
 html body #appView #view-svc #wlSvcTruckInventory>[data-sh-exit-receipt]{display:inline-flex!important;align-items:center!important;width:auto!important;min-height:56px!important;padding:0 18px!important;margin:0 0 14px!important;
-  border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141414!important;color:#f6f7fa!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important}
+  border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141414!important;color:#f7f5f0!important;font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important}
 
 /* ---- Truck and trailer inspection (Start my day) in the COS look. The questions, their order and their answers are the
    same; only the look changes. YES / NO keep green / red because they are the answers; the STOP box keeps its red. */
@@ -239,15 +239,15 @@ html body #appView #view-svc #wlInspection .wl-progress span{background:linear-g
 html body #appView #view-svc #wlInspection .wl-question{position:relative!important;overflow:hidden!important;border:1px solid rgba(226,181,68,.34)!important;border-radius:20px!important;padding:20px 18px 18px 24px!important;
   background:linear-gradient(120deg,rgba(226,181,68,.1),transparent 62%),linear-gradient(180deg,#161616,#0e0e0e)!important;box-shadow:0 12px 26px -20px rgba(226,181,68,.8)!important}
 html body #appView #view-svc #wlInspection .wl-question::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#e2b544;box-shadow:0 0 16px #e2b544}
-html body #appView #view-svc #wlInspection .wl-question .qtext{color:#f6f7fa!important;text-transform:none!important}
+html body #appView #view-svc #wlInspection .wl-question .qtext{color:#f7f5f0!important;text-transform:none!important}
 html body #appView #view-svc #wlInspection .wl-options{gap:12px!important}
 html body #appView #view-svc #wlInspection .wl-options button{min-height:88px!important;border-radius:18px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.02em!important;box-shadow:none!important;
-  background:linear-gradient(180deg,#171717,#101010)!important;color:#f6f7fa!important;border:2px solid rgba(255,255,255,.18)!important}
+  background:linear-gradient(180deg,#171717,#101010)!important;color:#f7f5f0!important;border:2px solid rgba(255,255,255,.18)!important}
 html body #appView #view-svc #wlInspection .wl-options button.pass[data-wl-answer]{border-color:rgba(139,224,173,.55)!important;color:#b9f0cf!important}
 html body #appView #view-svc #wlInspection .wl-options button.fail[data-wl-answer]{border-color:rgba(255,179,189,.5)!important;color:#ffcbd2!important}
 html body #appView #view-svc #wlInspection .wl-options button.pass.on{background:linear-gradient(180deg,#2a6b45,#1f4a31)!important;color:#fff!important;border-color:#8be0ad!important;box-shadow:0 0 0 4px rgba(139,224,173,.22)!important}
 html body #appView #view-svc #wlInspection .wl-options button.fail.on{background:linear-gradient(180deg,#7a2a36,#5a2029)!important;color:#fff!important;border-color:#ffb3bd!important;box-shadow:0 0 0 4px rgba(255,179,189,.2)!important}
-html body #appView #view-svc #wlInspection :is(.wl-back,.wl-prev,.wl-service-backstep,.wl-nav button:not(.wl-next)){min-height:60px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141414!important;color:#f6f7fa!important;
+html body #appView #view-svc #wlInspection :is(.wl-back,.wl-prev,.wl-service-backstep,.wl-nav button:not(.wl-next)){min-height:60px!important;border-radius:16px!important;border:1px solid rgba(255,255,255,.16)!important;background:#141414!important;color:#f7f5f0!important;
   font:750 17px/1.2 system-ui,Arial,sans-serif!important;box-shadow:none!important;text-transform:none!important}
 html body #appView #view-svc #wlInspection :is(.wl-next,.wl-big){min-height:72px!important;border-radius:18px!important;border:1px solid #ffffff!important;background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%)!important;color:#1a1408!important;
   font:850 21px/1.2 system-ui,Arial,sans-serif!important;box-shadow:0 12px 26px -12px rgba(226,181,68,.85),inset 0 1px 0 rgba(255,255,255,.45)!important}
@@ -281,7 +281,7 @@ html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-badge,.sh-panel[data-sh-phone] .sh-tile .sh-badge{top:10px!important;right:10px!important;transform:none!important;min-width:40px!important;height:40px!important;font-size:21px!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile:active,.sh-panel[data-sh-phone] .sh-tile:active{transform:scale(.97)!important}
 /* More: the same tile, a quieter light */
-.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="more"]{--sh-tone:#9aa7bd}
+.sh-panel.sh-panel .sh-tile.sh-tile[data-sh-tile="more"]{--sh-tone:#b9b3a3}
 html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tools:empty{display:none!important}
 @media (max-width:340px){html body #appView :is(#view-it,#view-svc,#view-service) .sh-panel[data-sh-phone] .sh-tile .sh-text strong{font-size:18px!important}}
 /* A tablet or desk: four across */
@@ -306,7 +306,7 @@ html body #appView #wlSvcHome .wl-service-simple-shell:has([data-sh-phone])>[dat
 .sh-sheet .sh-body>.sh-job .sh-text strong{font-size:19px}
 .sh-sheet .sh-body>.sh-job .sh-text small{font-size:14px}
 .sh-sheet .sh-body>:not(.sh-job){grid-column:1/-1}
-:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="map"]){--sh-tone:#b18cff}
+:is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="map"]){--sh-tone:#e2b544}
 /* IT phone: the way back to COS, top right of the Tech Check heading (James, 23 Dec 2026). */
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head,.sh-panel .sh-head{position:relative}
 html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos,.sh-head>button.sh-cos{position:absolute!important;top:-6px!important;right:0!important;width:auto!important;min-width:0!important;min-height:38px!important;margin:0!important;padding:7px 15px!important;border-radius:999px!important;border:1px solid rgba(226,181,68,.55)!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;letter-spacing:.08em!important;box-shadow:0 0 18px rgba(226,181,68,.35)!important;text-transform:none!important}
@@ -332,9 +332,9 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl
 :is(.sh-panel,.sh-sheet) :is(.sh-job,button):has(>.cl-ico[data-ico="warning"]){--sh-tone:#ffb454}
 .sh-sheet .sh-repair{display:grid;gap:8px}
 .sh-sheet .sh-repair h3{margin:0}
-.sh-sheet .sh-repair .sh-now{margin:0;color:#f6f7fa;font-weight:700;line-height:1.35}
+.sh-sheet .sh-repair .sh-now{margin:0;color:#f7f5f0;font-weight:700;line-height:1.35}
 .sh-sheet .sh-repair .sh-repair-failed{margin:0;color:#ffcbd2;font-weight:700;line-height:1.35}
-.sh-sheet .sh-fix-label{display:grid;gap:6px;margin-top:6px;font:800 16px/1.3 system-ui;color:#dfe6f2}
+.sh-sheet .sh-fix-label{display:grid;gap:6px;margin-top:6px;font:800 16px/1.3 system-ui;color:#ebe7dc}
 .sh-sheet .sh-fix-note{min-height:72px!important;font:600 18px/1.35 system-ui!important;resize:vertical}
 .sh-sheet button.sh-fix{min-height:64px;width:100%;border-radius:16px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a);color:#1a1408;font:850 20px/1.2 system-ui;cursor:pointer}
 .sh-sheet button.sh-fix:disabled{background:linear-gradient(180deg,#171717,#101010);border-color:rgba(255,255,255,.16);color:#8f99a8;cursor:default}
@@ -349,19 +349,19 @@ html body #appView #view-it #cosITDailyHost .sh-panel .sh-head>button.sh-cos .cl
 .sh-sheet .sh-alert-part .sh-note{margin:0}
 .sh-sheet .sh-alert-part[data-on="yes"] .sh-note{color:#8be0ad;font-weight:800}
 .sh-sheet .sh-alert-form{display:grid;gap:10px}
-.sh-sheet .sh-alert-form label{display:grid;gap:6px;font:800 16px/1.3 system-ui;color:#dfe6f2}
-.sh-sheet .sh-alert-form input{display:block;width:100%;min-height:62px;padding:12px 14px;border-radius:14px;border:1px solid rgba(226,181,68,.34);background:#0b0e14;color:#f1f4f8;font:700 21px/1.3 system-ui;box-sizing:border-box}
+.sh-sheet .sh-alert-form label{display:grid;gap:6px;font:800 16px/1.3 system-ui;color:#ebe7dc}
+.sh-sheet .sh-alert-form input{display:block;width:100%;min-height:62px;padding:12px 14px;border-radius:14px;border:1px solid rgba(226,181,68,.34);background:#0d0d0d;color:#f5f3ee;font:700 21px/1.3 system-ui;box-sizing:border-box}
 .sh-sheet .sh-alert-form input:focus{outline:3px solid #e2b544;outline-offset:1px}
 .sh-sheet button.sh-go{min-height:62px;width:100%;border-radius:16px;border:1px solid rgba(255,255,255,.28);background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a);color:#1a1408;font:850 19px/1.2 system-ui;cursor:pointer}
 .sh-sheet button.sh-go:disabled{opacity:.6;cursor:default}
 .sh-sheet button.sh-go:focus-visible,.sh-sheet button.sh-link:focus-visible{outline:3px solid #e2b544;outline-offset:2px}
 .sh-sheet button.sh-link{justify-self:start;min-height:44px;padding:8px 4px;border:0;background:none;color:#f3e3b3;font:800 16px/1.2 system-ui;text-decoration:underline;cursor:pointer}
-.sh-sheet .sh-msg{margin:0;min-height:1.3em;color:#dfe6f2;font:700 16px/1.35 system-ui}
+.sh-sheet .sh-msg{margin:0;min-height:1.3em;color:#ebe7dc;font:700 16px/1.35 system-ui}
 .sh-sheet .sh-msg:empty{display:none}
 .sh-sheet .sh-alert-form[hidden],.sh-sheet .sh-alert-part [hidden]{display:none!important}
 
 /* ---- Service day guide: "Before you leave the shop" (James, 27 Dec 2026: a walk through when a tech logs in). */
-html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today{margin:0 0 14px;padding:14px;border:1px solid rgba(226,181,68,.42);border-left:4px solid #e3262d;border-radius:16px;background:linear-gradient(180deg,#161616 0%,#0b0b0b 100%);color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today{margin:0 0 14px;padding:14px;border:1px solid rgba(226,181,68,.42);border-left:4px solid #e3262d;border-radius:16px;background:linear-gradient(180deg,#161616 0%,#0b0b0b 100%);color:#f5f3ee}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today.sh-today-done{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-left-color:#2fd3a6}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-hi{margin:0;color:#e2b544;font:700 13px/1.2 system-ui}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today h3{margin:2px 0 10px;font:800 21px/1.2 system-ui;color:#fff;text-transform:none;letter-spacing:0}
@@ -371,24 +371,24 @@ html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel 
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-num .cl-ico{width:20px;height:20px}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-num{background:#1d7a5f}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-title{color:#a9b1bf}
-html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-title{font:700 16px/1.25 system-ui;color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-title{font:700 16px/1.25 system-ui;color:#f5f3ee}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-state{font:700 13px/1 system-ui;color:#a9b1bf}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-todo .sh-today-state{color:#ffb4b6}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-done .sh-today-state{color:#6ee7c3}
-html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-help{grid-column:1/-1;margin:4px 0 0;padding:0 0 0 20px;display:grid;gap:5px;color:#dce3ee;font:500 15px/1.4 system-ui}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-help{grid-column:1/-1;margin:4px 0 0;padding:0 0 0 20px;display:grid;gap:5px;color:#e8e4d9;font:500 15px/1.4 system-ui}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-row{display:flex;gap:8px;flex-wrap:wrap}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today button{margin:0!important;text-transform:none!important;letter-spacing:0!important;font-family:system-ui!important;box-shadow:none!important}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today .sh-today-go{flex:1 1 220px;min-height:56px!important;padding:12px 16px!important;border:0!important;border-radius:14px!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;font-weight:800!important;font-size:18px!important}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today .sh-today-how{min-height:56px!important;padding:12px 16px!important;border:1px solid rgba(226,181,68,.5)!important;border-radius:14px!important;background:transparent!important;color:#f3e3b3!important;font-weight:700!important;font-size:16px!important}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today.sh-today-done .sh-today-how{min-height:40px!important;padding:8px 12px!important;font-size:14px!important}
-html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-line{display:flex;align-items:center;gap:8px;margin:0;font:700 15px/1.3 system-ui;color:#f1f4f8}
+html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-line{display:flex;align-items:center;gap:8px;margin:0;font:700 15px/1.3 system-ui;color:#f5f3ee}
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-ok{width:26px;height:26px;color:#6ee7c3;flex:none}
 @media (max-width:640px){html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today h3{font-size:19px}html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-help{font-size:14px}}
 .sh-sheet .sh-walk{padding:8px 2px}
 .sh-sheet .sh-walk-count{color:#e2b544;font:700 13px/1 system-ui}
 .sh-sheet .sh-walk h3{display:flex;align-items:center;gap:12px;margin:10px 0 14px;font:800 22px/1.25 system-ui;color:#fff;outline:none}
 .sh-sheet .sh-walk-ico{width:44px;height:44px;flex:none}
-.sh-sheet .sh-walk-lines{margin:0 0 20px;padding:0 0 0 22px;display:grid;gap:10px;color:#e6ebf3;font:500 17px/1.45 system-ui}
+.sh-sheet .sh-walk-lines{margin:0 0 20px;padding:0 0 0 22px;display:grid;gap:10px;color:#efece4;font:500 17px/1.45 system-ui}
 .sh-sheet .sh-walk-nav{display:flex;gap:10px}
 .sh-sheet .sh-walk-nav button{min-height:56px;padding:12px 18px;border-radius:14px;font:800 17px/1 system-ui;cursor:pointer}
 .sh-sheet .sh-walk-back{border:1px solid rgba(226,181,68,.5);background:transparent;color:#f3e3b3}
@@ -410,7 +410,7 @@ html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel 
 html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel .sh-today-step.sh-todo:not(.sh-now) .sh-today-title{color:#a9b1bf}
 
 body .sh-day{position:fixed;inset:0;z-index:8000;display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:rgba(0,0,0,.94);overflow:auto}
-body .sh-day-inner{width:100%;max-width:460px;min-height:min(100%,640px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:22px 18px 18px;border-radius:22px;background:linear-gradient(180deg,#161616 0%,#0b0b0b 70%,#050505 100%);border:1px solid rgba(226,181,68,.42);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 24px 60px rgba(0,0,0,.55);color:#f1f4f8;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+body .sh-day-inner{width:100%;max-width:460px;min-height:min(100%,640px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:22px 18px 18px;border-radius:22px;background:linear-gradient(180deg,#161616 0%,#0b0b0b 70%,#050505 100%);border:1px solid rgba(226,181,68,.42);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 24px 60px rgba(0,0,0,.55);color:#f5f3ee;font-family:system-ui,-apple-system,Segoe UI,sans-serif}
 body .sh-day-dots{list-style:none;margin:0;padding:0;display:flex;gap:8px;width:100%;justify-content:center}
 body .sh-day-dot{flex:1 1 0;max-width:150px;display:flex;flex-direction:column;align-items:center;gap:6px}
 body .sh-day-n{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:rgba(226,181,68,.14);border:2px solid rgba(226,181,68,.35);color:#f3e3b3;font:800 17px/1 system-ui}
@@ -425,7 +425,7 @@ body .sh-day-ico .cl-ico{width:84px!important;height:84px!important}
 body .sh-day-ico .cl-ico svg{width:52px!important;height:52px!important}
 body .sh-day-title{margin:0;font:800 30px/1.15 system-ui;color:#fff}
 body .sh-day-lines{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%;text-align:left}
-body .sh-day-lines li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.18);font:600 18px/1.35 system-ui;color:#e6ebf3}
+body .sh-day-lines li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.18);font:600 18px/1.35 system-ui;color:#efece4}
 body .sh-day-lines li::before{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:#e3262d;box-shadow:0 0 8px rgba(227,38,45,.7)}
 body .sh-day .sh-day-go{margin-top:auto!important;width:100%!important;min-height:68px!important;border:0!important;border-radius:18px!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;font:800 22px/1 system-ui!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:0 8px 24px rgba(226,181,68,.4)!important}
 body .sh-day .sh-day-later{border:0!important;background:none!important;color:#a9b1bf!important;font:600 16px/1 system-ui!important;text-transform:none!important;padding:10px 16px!important;min-height:44px;cursor:pointer;text-decoration:underline}
@@ -440,28 +440,28 @@ html body #appView :is(#view-svc #wlSvcHome,#view-it #cosITDailyHost) .sh-panel 
 html body #appView #wlSvcTruckInventory:is([data-sh-count-gate],[data-sh-same-gate]):not([data-sh-receiving]) > :not([data-sh-count-first]):not([data-sh-same]):not([data-wl-home]):not([data-techcheck-service-transfers]):not([aria-label="Equipment handoff availability"]){display:none!important}
 @media (max-width:900px){html body #appView #wlSvcTruckInventory:is([data-sh-count-gate],[data-sh-same-gate]):not([data-sh-receiving]) > :is([data-techcheck-service-transfers],[aria-label="Equipment handoff availability"]){display:none!important}}
 .sh-first{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:520px;margin:14px auto;padding:22px 18px 18px;box-sizing:border-box;text-align:center;border-radius:22px;border:1px solid rgba(226,181,68,.42);
-  background:linear-gradient(180deg,#161616 0%,#0b0b0b 70%,#050505 100%);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 18px 40px -20px rgba(0,0,0,.8);color:#e6ebf3;font-family:system-ui,Arial,sans-serif}
+  background:linear-gradient(180deg,#161616 0%,#0b0b0b 70%,#050505 100%);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 18px 40px -20px rgba(0,0,0,.8);color:#efece4;font-family:system-ui,Arial,sans-serif}
 html body #appView #wlSvcTruckInventory .sh-first .sh-first-kicker{margin:0!important;font:800 15px/1.2 system-ui!important;color:#e2b544!important}
 .sh-first-ico{display:grid;place-items:center;width:104px;height:104px;border-radius:28px;background:radial-gradient(circle at 50% 40%,rgba(226,181,68,.45),rgba(226,181,68,.14) 60%,transparent 72%)}
 .sh-first-ico .cl-ico{width:76px!important;height:76px!important}.sh-first-ico .cl-ico svg{width:46px!important;height:46px!important}
 html body #appView #wlSvcTruckInventory .sh-first h2{margin:0!important;font:800 30px/1.15 system-ui!important;color:#fff!important;text-transform:none!important;letter-spacing:0!important}
 .sh-first ul{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%;text-align:left}
-.sh-first li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.18);font:600 18px/1.35 system-ui;color:#e6ebf3}
+.sh-first li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.18);font:600 18px/1.35 system-ui;color:#efece4}
 .sh-first li::before{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:#e3262d;box-shadow:0 0 8px rgba(227,38,45,.7)}
 html body #appView #wlSvcTruckInventory :is(.sh-first-go,.sh-note-go){width:100%!important;min-height:60px!important;border:0!important;border-radius:16px!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;
   color:#1a1408!important;font:800 20px/1.2 system-ui!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:0 10px 22px -10px rgba(226,181,68,.8)!important}
 html body #appView #wlSvcTruckInventory .sh-first-go{min-height:68px!important;font-size:22px!important}
 [data-sh-unit-fixes][hidden]{display:none!important}
-.sh-unit-note{grid-column:1/-1;flex:1 1 100%;display:grid;gap:8px;margin-top:10px;padding:14px;border-radius:14px;border:1px solid rgba(226,181,68,.3);border-left:5px solid #e3262d;background:#0b0b0b;color:#e6ebf3;text-align:left;font:600 17px/1.4 system-ui}
-html body #appView #wlSvcTruckInventory .sh-unit-note :is(strong,p){display:block!important;margin:0!important;text-transform:none!important;letter-spacing:0!important;color:#e6ebf3!important;font:600 17px/1.4 system-ui!important}
+.sh-unit-note{grid-column:1/-1;flex:1 1 100%;display:grid;gap:8px;margin-top:10px;padding:14px;border-radius:14px;border:1px solid rgba(226,181,68,.3);border-left:5px solid #e3262d;background:#0b0b0b;color:#efece4;text-align:left;font:600 17px/1.4 system-ui}
+html body #appView #wlSvcTruckInventory .sh-unit-note :is(strong,p){display:block!important;margin:0!important;text-transform:none!important;letter-spacing:0!important;color:#efece4!important;font:600 17px/1.4 system-ui!important}
 html body #appView #wlSvcTruckInventory .sh-unit-note strong{font:800 19px/1.3 system-ui!important;color:#fff!important}
 .sh-unit-fixes{display:grid;gap:4px;margin:0 0 14px}
 html body #appView #wlSvcTruckInventory .sh-unit-fixes h3{margin:6px 0 2px!important;font:800 20px/1.25 system-ui!important;color:#fff!important;text-transform:none!important;letter-spacing:0!important}
 @media (max-width:900px){#wlSvcTruckInventory[data-sh-daily] > [data-sh-unit-fixes]{order:-1}}
-html body #appView #wlSvcTruckInventory .sh-load-note{margin:14px 4px!important;font:600 17px/1.4 system-ui!important;color:#e6ebf3!important;text-align:center}
+html body #appView #wlSvcTruckInventory .sh-load-note{margin:14px 4px!important;font:600 17px/1.4 system-ui!important;color:#efece4!important;text-align:center}
 .sh-same-list,.sh-same-edit,.sh-same-more,.sh-same-problems{width:100%;display:grid;gap:8px}.sh-same-problems[hidden],.sh-same-more[hidden]{display:none}
 .sh-same-row{display:flex;justify-content:space-between;align-items:center;padding:13px 16px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.25);font:600 18px/1.2 system-ui}.sh-same-row strong{font:800 24px/1 system-ui;color:#fff}
-.sh-same-missing{border-color:#e3262d}html body #appView #wlSvcTruckInventory .sh-same-problems p{margin:0!important;padding:12px 14px;border-radius:12px;border-left:5px solid #e3262d;background:#0b0b0b;text-align:left;color:#e6ebf3!important;font:600 17px/1.4 system-ui!important}
+.sh-same-missing{border-color:#e3262d}html body #appView #wlSvcTruckInventory .sh-same-problems p{margin:0!important;padding:12px 14px;border-radius:12px;border-left:5px solid #e3262d;background:#0b0b0b;text-align:left;color:#efece4!important;font:600 17px/1.4 system-ui!important}
 .sh-same-edit summary{padding:12px 4px;font:600 17px/1.3 system-ui;color:#e2b544;text-align:left;cursor:pointer}.sh-same-edit label{display:grid;gap:4px;margin:8px 0;text-align:left;font:600 16px/1.3 system-ui}
 html body #appView #wlSvcTruckInventory .sh-same-edit input{min-height:50px!important;width:100%!important;box-sizing:border-box;border-radius:12px!important;border:1px solid #b8913a!important;background:#050505!important;color:#fff!important;font:700 18px system-ui!important;padding:0 12px!important}
 html body #appView #wlSvcTruckInventory .sh-same-no{width:100%!important;min-height:56px!important;border-radius:16px!important;border:1px solid rgba(226,181,68,.5)!important;background:#161616!important;color:#fff!important;font:700 18px/1.2 system-ui!important;text-transform:none!important}
@@ -469,7 +469,7 @@ html body #appView #wlSvcTruckInventory .sh-first-go:disabled{opacity:.45}
 /* Shelf stock (28 Dec 2026) */
 body .sh-shelf .sh-body{display:grid;gap:12px}body .sh-shelf h3{margin:0;font:800 22px/1.2 system-ui;color:#fff}
 body .sh-shelf-unit,body .sh-shelf-short{display:grid;gap:10px;padding:16px;border-radius:16px;background:#0b0b0b;border:1px solid rgba(226,181,68,.35)}body .sh-shelf-unit small{font:600 15px/1.3 system-ui;color:#d8c89a}
-body .sh-shelf-short{border-left:5px solid #e3262d}body .sh-shelf-short strong{font:800 18px/1.2 system-ui;color:#fff}body .sh-shelf-short p,body .sh-shelf-said{margin:0;font:600 17px/1.35 system-ui;color:#e6ebf3}
+body .sh-shelf-short{border-left:5px solid #e3262d}body .sh-shelf-short strong{font:800 18px/1.2 system-ui;color:#fff}body .sh-shelf-short p,body .sh-shelf-said{margin:0;font:600 17px/1.35 system-ui;color:#efece4}
 body .sh-shelf-said{padding:14px;border-radius:14px;background:#0d3b2a;border:1px solid #2f9c69}
 body .sh-shelf button.sh-shelf-go,body .sh-shelf button.sh-shelf-alt,body .sh-shelf button.sh-shelf-test,body .sh-shelf-photo{width:100%;min-height:58px;box-sizing:border-box;border-radius:14px;font:800 18px/1.25 system-ui;color:#fff;text-transform:none;letter-spacing:0;cursor:pointer;padding:12px 16px}
 body .sh-shelf button.sh-shelf-go{border:0;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a);color:#1a1408}body .sh-shelf button:disabled{opacity:.45}
@@ -518,7 +518,7 @@ html body .sh-sheet .sh-fv-go:disabled{opacity:.6}
 html body .sh-sheet .sh-fv-alt{display:inline-block;min-height:44px;margin:6px 0;padding:0 16px;border-radius:12px;background:#161616;color:#fff;border:1px solid #b8913a;font:700 15px/1.2 system-ui;cursor:pointer}
 /* Tech Check / COS switch on the Service home (James, 31 Dec 2026). Opens on Tech Check; COS shows Unit pictures. */
 .sh-panel .sh-switch{display:flex;gap:4px;padding:4px;margin:10px 0 2px;border-radius:999px;background:#0b0b0b;border:1px solid rgba(226,181,68,.34);width:max-content;max-width:100%}
-html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch-b{display:inline-flex!important;align-items:center!important;gap:8px!important;min-height:44px!important;padding:8px 18px!important;border-radius:999px!important;border:0!important;background:transparent!important;color:#98a1b0!important;font:800 16px/1 system-ui!important;box-shadow:none!important;cursor:pointer}
+html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch-b{display:inline-flex!important;align-items:center!important;gap:8px!important;min-height:44px!important;padding:8px 18px!important;border-radius:999px!important;border:0!important;background:transparent!important;color:#b9b3a3!important;font:800 16px/1 system-ui!important;box-shadow:none!important;cursor:pointer}
 html body #appView :is(#view-svc,#view-service) .sh-panel .sh-switch-b[aria-pressed="true"]{background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;box-shadow:0 0 14px rgba(227,38,45,.35)!important}
 .sh-panel .sh-switch-b .cl-ico,.sh-panel .sh-switch-b svg{width:20px;height:20px}
 html body #appView :is(#view-svc,#view-service) .sh-panel[data-sh-view="cos"] > :not(.sh-head):not(.sh-cosview){display:none!important}
