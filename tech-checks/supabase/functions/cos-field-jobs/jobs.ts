@@ -1,6 +1,6 @@
 // Field jobs: the actions, over a store and two outside doors handed in (index.ts gives the real ones, the tests small
 // fakes). Who may do what: a Service tech who is switched on works his own jobs; only the Owner approves or sends back.
-import { centralDay, checkDone, checkSkip, isId, isPickup, jobFromRoute, jobView, jpegBytes, mhelpNote, otherLine, NOTE_MAX, type JobRow, type Photo, type Role, type StepRow } from './rules.ts';
+import { centralDay, checkAsk, checkDone, checkSkip, dayView, isId, isPickup, jobFromRoute, jobView, jpegBytes, mhelpNote, otherLine, NOTE_MAX, type AskRow, type DayRaw, type JobRow, type Photo, type Role, type StepRow } from './rules.ts';
 import { jobsFor, type Job as RouteJob, type Unit } from './route.ts';
 
 export type Who = { id: string; role: Role; name: string };
@@ -11,7 +11,8 @@ export type Store = {
   saveSync(tech: string, day: string, s: Sync): Promise<void>;
   /** Adds jobs that are not there yet (day + ticket + tech); a job not started takes the schedule's newest words. */
   putJobs(rows: ReturnType<typeof jobFromRoute>[]): Promise<void>;
-  techJobs(tech: string, day: string): Promise<JobRow[]>;
+  /** The tech's jobs from `since` on, and any older one still open or sent back. */
+  techJobs(tech: string, since: string): Promise<JobRow[]>;
   ownerJobs(sinceDay: string): Promise<JobRow[]>;
   job(id: string): Promise<JobRow | null>;
   /** Changes a job only while its status is one of `from`. False = it had moved on. */
@@ -19,6 +20,12 @@ export type Store = {
   steps(ids: string[]): Promise<StepRow[]>;
   putStep(row: StepRow): Promise<void>;
   units(): Promise<Unit[]>;
+  /** What Tech Check knows about the tech's day (public.cos_my_day_v1). Throws when it cannot be read. */
+  day(tech: string, day: string): Promise<DayRaw>;
+  asks(ids: string[]): Promise<AskRow[]>;
+  addAsk(row: { job_id: string; kind: string; text: string; by_id: string; at: string }): Promise<void>;
+  /** Saves the Owner's answer on an ask nobody has answered. False = it was already answered. */
+  answerAsk(id: string, answer: string, by: string, at: string): Promise<boolean>;
 };
 export type Out = {
   /** The day's mHelp schedule (Operations cos-route-read). Throws when it cannot be read. */
@@ -53,8 +60,12 @@ async function mine(store: Store, out: Out, who: Who, now: number) {
   const day = centralDay(now);
   let s = await store.sync(who.id, day);
   if (!s || !s.ok || now - Date.parse(s.at) > SYNC_MS) s = await syncDay(store, out, who, day, now);
-  const jobs = await store.techJobs(who.id, day), rows = await store.steps(jobs.map(j => j.id));
-  return good({ on: true, day, name: who.name, jobs: jobs.map(j => jobView(j, rows)), other: s.other, read: s.ok, readAt: s.at });
+  const all = await store.techJobs(who.id, centralDay(now - 7 * 86400000)), ids = all.map(j => j.id);
+  const [rows, asks, raw] = await Promise.all([store.steps(ids), store.asks(ids), store.day(who.id, day).catch(() => null)]);
+  const views = all.map(j => jobView(j, rows, asks));
+  // On the screen: today's jobs and any older one still his to finish. The week's jobs also say what is still on his truck.
+  const shown = views.filter(v => v.day === day || v.status === 'on_site' || v.status === 'sent_back');
+  return good({ on: true, day, name: who.name, jobs: shown, other: s.other, read: s.ok, readAt: s.at, today: dayView(raw, views), todayRead: raw !== null });
 }
 
 /** The tech's own job, still his to work on. */
@@ -72,18 +83,26 @@ const stepOf = async (store: Store, job: JobRow, key: unknown) => {
   const row = (await store.steps([job.id])).find(r => r.key === def.key) ?? { job_id: job.id, key: def.key, state: 'open' as const, at: null, reason: null, note: null, value: null, photos: [] as Photo[] };
   return { def, row };
 };
-const view = async (store: Store, id: string) => { const j = await store.job(id); return j ? jobView(j, await store.steps([id])) : null; };
+const view = async (store: Store, id: string) => { const j = await store.job(id); return j ? jobView(j, await store.steps([id]), await store.asks([id])) : null; };
 
 export async function handle(store: Store, out: Out, who: Who, b: Record<string, unknown>, now = Date.now()): Promise<{ status: number; body: Record<string, unknown> }> {
   const action = String(b.action ?? ''), at = new Date(now).toISOString();
   if (action === 'mine') return mine(store, out, who, now);
 
   // ---------------------------------------------------------------- the Owner
-  if (['list', 'detail', 'approve', 'send_back'].includes(action)) {
+  if (['list', 'detail', 'approve', 'send_back', 'ask_answer'].includes(action)) {
     if (who.role !== 'owner') return fail('Only the Owner reviews a job.', 403);
     if (action === 'list') {
-      const jobs = await store.ownerJobs(centralDay(now - 7 * 86400000)), rows = await store.steps(jobs.map(j => j.id));
-      return good({ day: centralDay(now), jobs: jobs.map(j => jobView(j, rows)) });
+      const jobs = await store.ownerJobs(centralDay(now - 7 * 86400000)), ids = jobs.map(j => j.id), [rows, asks] = await Promise.all([store.steps(ids), store.asks(ids)]);
+      return good({ day: centralDay(now), jobs: jobs.map(j => jobView(j, rows, asks)) });
+    }
+    if (action === 'ask_answer') {
+      const answer = typeof b.answer === 'string' ? b.answer.trim().slice(0, NOTE_MAX) : '';
+      if (!isId(b.id) || !isId(b.ask)) return fail('Pick a request.');
+      if (answer.length < 2) return fail('Write your answer to the tech.');
+      if (!(await store.asks([b.id])).some(a => a.id === b.ask)) return fail('That request was not found.', 404);
+      if (!await store.answerAsk(b.ask, answer, who.id, at)) return fail('That request was already answered.', 409);
+      return good({ job: await view(store, b.id) });
     }
     if (!isId(b.id)) return fail('Pick a job.');
     const v = await view(store, b.id);
@@ -111,6 +130,15 @@ export async function handle(store: Store, out: Out, who: Who, b: Record<string,
 
   // ---------------------------------------------------------------- the tech
   if (who.role !== 'service' || !await store.techOn(who.id)) return fail('Your jobs are still in mHelp.', 403);
+  if (action === 'ask') {
+    const c = checkAsk(b), job = isId(b.id) ? await store.job(b.id) : null;
+    if (!job || job.tech_id !== who.id) return fail('That job was not found.', 404);
+    if (job.status === 'approved') return fail('This job is closed.', 409);
+    if (!c.ok) return fail(c.error);
+    // The same words twice on one job is one request (a double tap).
+    if (!(await store.asks([job.id])).some(a => a.kind === c.kind && a.text === c.text && !a.answer)) await store.addAsk({ job_id: job.id, kind: c.kind, text: c.text, by_id: who.id, at });
+    return good({ job: await view(store, job.id) });
+  }
   const o = await own(store, who, b.id);
   if ('error' in o) return o.error;
   const job = o.job;

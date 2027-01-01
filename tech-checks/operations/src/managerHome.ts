@@ -99,6 +99,10 @@ export function managerHome({src, sd, jobs}: HomeSources, now = Date.now()): Hom
     const rank = (j: FieldJob) => j.status === 'review' ? 0 : j.status === 'sent_back' ? 1 : j.status === 'on_site' ? 2 : 3;
     for (const j of [...jobs].sort((a, b) => rank(a) - rank(b))) {
       const card = jobCard(j);
+      // What a tech asked for on a job: help is his to answer; equipment is for IT, and he sees it is asked.
+      for (const a of j.asks ?? []) if (!a.answer) cards.push({id: 'ask:' + a.id, group: a.kind === 'help' ? 'you' : 'team', title: a.kind === 'help' ? `${j.tech} asks for help` : `${j.tech} needs equipment from the shop`,
+        where: `${j.kindWord}: ${j.site} \u00b7 Ticket #${j.ticket}`, pill: a.kind === 'help' ? 'Waiting on you' : 'For Victor', tag: a.time, steps: [], detail: `"${a.text}"`,
+        todo: a.kind === 'help' ? 'Answer, so the tech can go on.' : 'Victor gets it ready. Answer here if you want to say something.', primary: {label: 'Answer', act: {kind: 'job', id: j.id}}, second: null});
       if (card && (j.status !== 'assigned' || j.day === centralDay(now))) cards.push(card);
       else if (j.status === 'approved' && j.day === centralDay(now)) good.push({id: 'job:' + j.id, tone: 'info', title: `${j.kindWord} closed: ${j.site}`, detail: `${j.tech} \u00b7 #${j.ticket} \u00b7 approved ${j.decided}`, todo: '', button: '', go: {}});
     }
