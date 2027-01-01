@@ -2,7 +2,14 @@
 -- (James Martin, 1 Jan 2027: "I would love the techs to use cos instead of MHelp"; "Yes, A" = build it for Alonzo and
 -- pick-ups only, show him before it goes live; "I need all equipment documented.")
 -- Project: Tech Check (goqrnolcvqnirjmzaeyk).
--- STATUS: NOT APPLIED. Nothing here is live. It waits for James's go after he has seen the screens.
+-- STATUS: APPLIED 1 Jan 2027 ~16:05 UTC (10:05 AM CT) as migration `cos_field_jobs_v1`, on James's "Yes" (10:01 AM CT) to
+-- installing it with no tech switched on plus one practice pick-up for the Service test login. Checked after: four
+-- tables, RLS on, 0 policies, anon / authenticated cannot read, service_role can. Then `cos-field-jobs` v1 was deployed
+-- (a loader pinned to 545bac8; no sign-in answers 401, a bad token 403). Do not run this file again.
+-- Practice data (not in this file): `cos_field_job_techs` has ONE row, the test login "Test Service" (no real tech), and
+-- `cos_field_jobs` has three rows with ticket PRACTICE for that login, days 1 to 3 Jan 2027. To remove the practice:
+--   delete from public.cos_field_jobs where ticket = 'PRACTICE'; delete from public.cos_field_job_techs where tech_id = 'b9465a4e-c003-4205-8154-56792c9cfed9';
+-- Photos taken in a practice are in Google Drive, folder "COS Job Photos".
 --
 -- What it adds: four tables. Nothing existing is changed: no cron job, no audit action, no camera_devices /
 -- equipment_master row, no function. RLS is on with no policy, so only the service key (the cos-field-jobs function)
