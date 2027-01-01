@@ -39,3 +39,11 @@ select cron.schedule('cos-route-texts','6,16,26 11,12 * * *', $job$
     body:='{}'::jsonb, timeout_milliseconds:=120000)
   where extract(hour from now() at time zone 'America/Chicago') = 6 and exists(select 1 from app_private.route_text_settings where mode <> 'off')
 $job$);
+
+-- 1 Jan 2027, second pass: the field units on mHelp's own list, so a stop text can name the unit and its address.
+-- Rollback: drop function public.cos_route_units_v1();
+create or replace function public.cos_route_units_v1() returns jsonb language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('unit', unit_number, 'customer', customer, 'address', source_address, 'a', mhelp_product_id)), '[]'::jsonb)
+  from app_private.cos_mhelp_field_list where placement = 'FIELD' $$;
+revoke all on function public.cos_route_units_v1() from public, anon, authenticated;
+grant execute on function public.cos_route_units_v1() to service_role;

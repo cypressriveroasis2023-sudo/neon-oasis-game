@@ -67,8 +67,7 @@ Deno.serve(async req => {
     for (const a of live) {
       const t = tickets.get(String(a.ticketId ?? '')) ?? null, job = projectJob(a, t, saved, statuses);
       if (job) jobs.push({...job, hold: isHold(plain(a.subject, 400), plain(t?.subject, 400), plain(t?.summary, 4000)), check: isCheck(plain(a.subject, 400), plain(t?.subject, 400)),
-        address: addressOf(plain(t?.summary, 6000), plain(a.description, 6000), plain(t?.subject, 400), plain(a.subject, 400)), ...notesOf(plain(t?.subject, 400), plain(t?.summary, 6000), plain(a.subject, 400), plain(a.description, 6000)),
-        ...(row(body) && body.keys === true ? {keys: Object.keys(t ?? {}).filter(k => t![k] !== null && t![k] !== '')} : {})});
+        address: addressOf(plain(t?.summary, 6000), plain(a.description, 6000), plain(t?.subject, 400), plain(a.subject, 400)), title: notesOf(plain(a.subject, 300)).notes.join(' ') || null, ...notesOf(plain(t?.summary, 6000))});
     }
     jobs.sort((x, y) => String(x.start).localeCompare(String(y.start)));
     return reply({ok: true, day: bounds.day, jobs});

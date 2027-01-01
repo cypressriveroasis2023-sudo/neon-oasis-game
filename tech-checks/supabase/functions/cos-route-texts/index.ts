@@ -3,7 +3,7 @@
 // Mode (app_private.route_text_settings): off, owner (every text goes only to the Owner's own test number, marked
 // PRACTICE), live (to the techs; the Owner gets one summary). {preview:"YYYY-MM-DD"} answers the words and sends nothing.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { jobsFor, ownerNote, routeText, type Job, type Tech } from './rules.ts';
+import { jobsFor, ownerNote, routeTexts, type Job, type Tech, type Unit } from './rules.ts';
 
 const READ = 'https://tughscoxralhofrckvxy.supabase.co/functions/v1/cos-route-read';
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
@@ -39,16 +39,19 @@ Deno.serve(async req => {
     return json({ ok: false, error: 'schedule_unreadable' }, 502);
   }
   const unassigned = jobs.filter(j => !techs.some(t => jobsFor([j], t.name).length) && jobsFor([j], j.tech ?? '').length).length;
-  const out = { sent: [] as string[], none: [] as string[], failed: [] as string[], unassigned }, words: Record<string, string | null> = {};
+  const out = { sent: [] as string[], none: [] as string[], failed: [] as string[], unassigned }, words: Record<string, string[] | null> = {};
+  const { data: listed } = await db.rpc('cos_route_units_v1'); const units: Unit[] = Array.isArray(listed) ? listed : []; // an extra: without it the ticket's own words still go
   for (const t of techs) {
-    let text: string | null;
-    try { text = routeText(t.name, day, jobs); } catch { out.failed.push(t.name); continue; }
+    let text: string[] | null;
+    try { text = routeTexts(t.name, day, jobs, units); } catch { out.failed.push(t.name); continue; }
     words[t.name] = text;
     if (!text) { out.none.push(t.name); continue; }
     if (preview) continue;
     const { data: claimed } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode });
     if (claimed !== true) continue;
-    const status = practice ? await sms(owner, `PRACTICE for ${t.name}:\n${text}`) : await sms(t.phone, text);
+    let ok = 0, last = ''; // in order, one at a time, so the stops arrive in order
+    for (const [i, part] of text.entries()) { if (i) await new Promise(r => setTimeout(r, 2500)); last = practice ? await sms(owner, `PRACTICE for ${t.name}:\n${part}`) : await sms(t.phone, part); if (last === 'sent') ok++; }
+    const status = ok === text.length ? 'sent' : `${ok}_of_${text.length}_${last}`.slice(0, 40);
     await db.rpc('cos_route_text_finish_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode, p_status: status });
     (status === 'sent' ? out.sent : out.failed).push(t.name);
   }
