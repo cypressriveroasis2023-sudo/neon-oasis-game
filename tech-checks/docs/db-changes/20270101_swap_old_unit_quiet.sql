@@ -1,4 +1,4 @@
--- 2027-01-01 (NOT APPLIED until James's go). holiday_swap_check_v1: a unit that came OUT on a trusted, open logged swap
+-- 2027-01-01 (APPLIED 1 Jan ~15:56 UTC as migration holiday_swap_old_unit_quiet_v1, James's "Yes"; md5 after 265824a0…). holiday_swap_check_v1: a unit that came OUT on a trusted, open logged swap
 -- (unit_swap_trust_v1 ok, last 60 days) is no longer reported as "not_on_list" at the site it left, while mHelp still has it
 -- there. Seen at Hartwood at Windstone: 245 was put on the list by hand, 292 set Removed, swap 292 -> 245 logged; the check
 -- still raised "mHelp has Spotter 292 at the site but it is not on the holiday list". Report rows only; the tick acts on
