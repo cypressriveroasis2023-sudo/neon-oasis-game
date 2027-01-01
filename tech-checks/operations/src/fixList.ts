@@ -119,6 +119,8 @@ export async function linkTrackerUnits(links: {productId: string; unitId: string
 
 const when_ = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
 
+const CONFLICTS = ['mhelp_new_elsewhere', 'new_flagged', 'new_twice', 'old_twice'];
+const PROOFS = ['match', 'unsure', 'far', 'none'];
 export function parseUnitSwaps(v: any): UnitSwap[] {
   if (!v || v.contract !== 'COS_UNIT_SWAPS_V1' || !Array.isArray(v.swaps)) throw new Error('The unit swaps could not be read.');
   return v.swaps.flatMap((s: any): UnitSwap[] => {
@@ -126,7 +128,11 @@ export function parseUnitSwaps(v: any): UnitSwap[] {
     const mhelp = s.mhelp === 'done' || s.mhelp === 'to_fix' ? s.mhelp : 'unknown';
     return [{id: s.id, old: s.old, new: s.new, site: str(s.site) || null, source: s.source === 'techcheck' ? 'techcheck' : 'cos',
       note: str(s.note, 500) || null, by: str(s.by, 160) || 'COS user', at: s.at, cancelledAt: when_(s.cancelledAt), cancelledBy: str(s.cancelledBy, 160) || null,
-      newAt: str(s.newAt) || null, oldAt: str(s.oldAt) || null, mhelp, newIn: s.newIn === true, oldOut: s.oldOut === true}];
+      newAt: str(s.newAt) || null, oldAt: str(s.oldAt) || null, mhelp, newIn: s.newIn === true, oldOut: s.oldOut === true,
+      conflict: CONFLICTS.includes(s.conflict) ? s.conflict : null, proof: PROOFS.includes(s.proof) ? s.proof : 'none',
+      km: typeof s.km === 'number' && Number.isFinite(s.km) ? s.km : null,
+      // Only a server that says so, in so many words, moves a unit on the Board. Anything else moves nothing.
+      follow: s.follow === true && s.ok === true && mhelp === 'to_fix' && !s.cancelledAt}];
   });
 }
 
