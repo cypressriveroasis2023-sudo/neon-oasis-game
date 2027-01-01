@@ -23,7 +23,7 @@
 .sh-close{min-width:52px;min-height:52px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:transparent;color:#f1f4f8;font-size:22px;cursor:pointer}
 .sh-body{display:grid;gap:10px;padding-top:14px}
 .sh-body>small{color:#98a1b0;padding:0 4px}
-.sh-input{display:block;width:100%;min-height:58px;padding:12px 14px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:#0b0e14;color:#f1f4f8;font:700 20px/1.3 system-ui;box-sizing:border-box}
+.sh-input{display:block;width:100%;min-height:58px;padding:12px 14px;border-radius:12px;border:1px solid rgba(226,181,68,.34);background:#0d0d0d;color:#f5f3ee;font:700 20px/1.3 system-ui;box-sizing:border-box}
 .sh-input:focus{outline:3px solid #e2b544;outline-offset:1px}
 .sh-note{color:#98a1b0;margin:6px 2px}
 .sh-unit{border:1px solid rgba(226,181,68,.14);border-radius:14px;padding:12px 14px;background:#111111}
@@ -233,12 +233,12 @@ html body #appView #view-svc #wlSvcTruckInventory>[data-sh-exit-receipt]{display
 /* ---- Truck and trailer inspection (Start my day) in the COS look. The questions, their order and their answers are the
    same; only the look changes. YES / NO keep green / red because they are the answers; the STOP box keeps its red. */
 html body #appView #view-svc #wlInspection .wl-head{background:transparent!important;border:0!important;box-shadow:none!important}
-html body #appView #view-svc #wlInspection .wl-head .kicker,html body #appView #view-svc #wlInspection .wl-question .qnum{color:#7fe8c8!important;letter-spacing:.14em!important}
+html body #appView #view-svc #wlInspection .wl-head .kicker,html body #appView #view-svc #wlInspection .wl-question .qnum{color:#f2d680!important;letter-spacing:.14em!important}
 html body #appView #view-svc #wlInspection .wl-progress{height:12px!important;background:#242424!important;border-radius:999px!important}
-html body #appView #view-svc #wlInspection .wl-progress span{background:linear-gradient(90deg,#2fd3a6,#7fe8c8)!important;box-shadow:0 0 12px rgba(47,211,166,.6)!important}
-html body #appView #view-svc #wlInspection .wl-question{position:relative!important;overflow:hidden!important;border:1px solid rgba(47,211,166,.28)!important;border-radius:20px!important;padding:20px 18px 18px 24px!important;
-  background:linear-gradient(120deg,rgba(47,211,166,.12),transparent 62%),linear-gradient(180deg,#161616,#0e0e0e)!important;box-shadow:0 12px 26px -20px rgba(47,211,166,.9)!important}
-html body #appView #view-svc #wlInspection .wl-question::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#2fd3a6;box-shadow:0 0 16px #2fd3a6}
+html body #appView #view-svc #wlInspection .wl-progress span{background:linear-gradient(90deg,#e2b544,#f6dc84)!important;box-shadow:0 0 12px rgba(226,181,68,.55)!important}
+html body #appView #view-svc #wlInspection .wl-question{position:relative!important;overflow:hidden!important;border:1px solid rgba(226,181,68,.34)!important;border-radius:20px!important;padding:20px 18px 18px 24px!important;
+  background:linear-gradient(120deg,rgba(226,181,68,.1),transparent 62%),linear-gradient(180deg,#161616,#0e0e0e)!important;box-shadow:0 12px 26px -20px rgba(226,181,68,.8)!important}
+html body #appView #view-svc #wlInspection .wl-question::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#e2b544;box-shadow:0 0 16px #e2b544}
 html body #appView #view-svc #wlInspection .wl-question .qtext{color:#f6f7fa!important;text-transform:none!important}
 html body #appView #view-svc #wlInspection .wl-options{gap:12px!important}
 html body #appView #view-svc #wlInspection .wl-options button{min-height:88px!important;border-radius:18px!important;font:850 22px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.02em!important;box-shadow:none!important;
@@ -420,14 +420,14 @@ body .sh-day-dot.sh-done .sh-day-n{background:#1d7a5f;border-color:#6ee7c3;color
 body .sh-day-dl{font:600 12px/1.2 system-ui;color:#a9b1bf}
 body .sh-day-dot.sh-now .sh-day-dl{color:#fff}
 body .sh-day-kicker{margin:10px 0 0;font:800 15px/1.2 system-ui;color:#e2b544;letter-spacing:.02em}
-body .sh-day-ico{display:grid;place-items:center;width:112px;height:112px;border-radius:30px;background:radial-gradient(circle at 50% 40%,rgba(226,181,68,.45),rgba(42,95,196,.18) 60%,transparent 72%);margin:4px 0}
+body .sh-day-ico{display:grid;place-items:center;width:112px;height:112px;border-radius:30px;background:radial-gradient(circle at 50% 40%,rgba(226,181,68,.45),rgba(226,181,68,.14) 60%,transparent 72%);margin:4px 0}
 body .sh-day-ico .cl-ico{width:84px!important;height:84px!important}
 body .sh-day-ico .cl-ico svg{width:52px!important;height:52px!important}
 body .sh-day-title{margin:0;font:800 30px/1.15 system-ui;color:#fff}
 body .sh-day-lines{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%;text-align:left}
 body .sh-day-lines li{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(0,0,0,.6);border:1px solid rgba(226,181,68,.18);font:600 18px/1.35 system-ui;color:#e6ebf3}
 body .sh-day-lines li::before{content:"";flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:#e3262d;box-shadow:0 0 8px rgba(227,38,45,.7)}
-body .sh-day .sh-day-go{margin-top:auto!important;width:100%!important;min-height:68px!important;border:0!important;border-radius:18px!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;font:800 22px/1 system-ui!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:0 8px 24px rgba(42,95,196,.45)!important}
+body .sh-day .sh-day-go{margin-top:auto!important;width:100%!important;min-height:68px!important;border:0!important;border-radius:18px!important;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a)!important;color:#1a1408!important;font:800 22px/1 system-ui!important;text-transform:none!important;letter-spacing:0!important;cursor:pointer;box-shadow:0 8px 24px rgba(226,181,68,.4)!important}
 body .sh-day .sh-day-later{border:0!important;background:none!important;color:#a9b1bf!important;font:600 16px/1 system-ui!important;text-transform:none!important;padding:10px 16px!important;min-height:44px;cursor:pointer;text-decoration:underline}
 body .sh-day[data-sh-day="done"] .sh-day-ico{background:radial-gradient(circle at 50% 40%,rgba(47,211,166,.45),rgba(29,122,95,.2) 60%,transparent 72%)}
 @media (max-width:640px){body .sh-day{padding:0;align-items:stretch}body .sh-day-inner{max-width:none;min-height:100%;border-radius:0;border:0;padding:max(20px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom))}}
@@ -442,7 +442,7 @@ html body #appView #wlSvcTruckInventory:is([data-sh-count-gate],[data-sh-same-ga
 .sh-first{display:flex;flex-direction:column;align-items:center;gap:14px;max-width:520px;margin:14px auto;padding:22px 18px 18px;box-sizing:border-box;text-align:center;border-radius:22px;border:1px solid rgba(226,181,68,.42);
   background:linear-gradient(180deg,#161616 0%,#0b0b0b 70%,#050505 100%);box-shadow:0 0 0 1px rgba(227,38,45,.25),0 18px 40px -20px rgba(0,0,0,.8);color:#e6ebf3;font-family:system-ui,Arial,sans-serif}
 html body #appView #wlSvcTruckInventory .sh-first .sh-first-kicker{margin:0!important;font:800 15px/1.2 system-ui!important;color:#e2b544!important}
-.sh-first-ico{display:grid;place-items:center;width:104px;height:104px;border-radius:28px;background:radial-gradient(circle at 50% 40%,rgba(226,181,68,.45),rgba(42,95,196,.18) 60%,transparent 72%)}
+.sh-first-ico{display:grid;place-items:center;width:104px;height:104px;border-radius:28px;background:radial-gradient(circle at 50% 40%,rgba(226,181,68,.45),rgba(226,181,68,.14) 60%,transparent 72%)}
 .sh-first-ico .cl-ico{width:76px!important;height:76px!important}.sh-first-ico .cl-ico svg{width:46px!important;height:46px!important}
 html body #appView #wlSvcTruckInventory .sh-first h2{margin:0!important;font:800 30px/1.15 system-ui!important;color:#fff!important;text-transform:none!important;letter-spacing:0!important}
 .sh-first ul{list-style:none;margin:0;padding:0;display:grid;gap:10px;width:100%;text-align:left}

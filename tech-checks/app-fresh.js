@@ -27,12 +27,12 @@ function offer(version, reload) {
   sessionStorage.setItem(OFFER, version);
   const bar = document.createElement('div');
   bar.id = 'cosFreshBar'; bar.setAttribute('role', 'status');
-  bar.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9500;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:10px 12px 10px 16px;border-radius:14px;background:#12284a;color:#fff;border:1px solid rgba(127,176,255,.45);box-shadow:0 10px 30px rgba(0,0,0,.45);font:600 14px/1.3 system-ui,sans-serif';
+  bar.style.cssText = 'position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9500;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);padding:10px 12px 10px 16px;border-radius:14px;background:#111110;color:#fff;border:1px solid rgba(226,181,68,.45);box-shadow:0 10px 30px rgba(0,0,0,.45);font:600 14px/1.3 system-ui,sans-serif';
   const words = document.createElement('span'); words.textContent = 'A new version of COS is ready.';
   const go = document.createElement('button'); go.type = 'button'; go.textContent = 'Update now';
-  go.style.cssText = 'border:0;border-radius:10px;padding:8px 12px;background:linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f);color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer';
+  go.style.cssText = 'border:0;border-radius:10px;padding:8px 12px;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a) #d4af37;color:#1a1408;font:700 14px system-ui,sans-serif;cursor:pointer';
   const later = document.createElement('button'); later.type = 'button'; later.textContent = 'Later'; later.setAttribute('aria-label', 'Update later');
-  later.style.cssText = 'border:0;background:none;color:#cfe0ff;font:600 14px system-ui,sans-serif;cursor:pointer;padding:8px 4px';
+  later.style.cssText = 'border:0;background:none;color:#e6dfca;font:600 14px system-ui,sans-serif;cursor:pointer;padding:8px 4px';
   go.onclick = () => { sessionStorage.setItem(KEY, version); reload(); };
   later.onclick = () => bar.remove();
   bar.append(words, go, later); document.body.append(bar);

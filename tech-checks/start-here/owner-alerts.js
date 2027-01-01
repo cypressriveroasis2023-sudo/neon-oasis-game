@@ -19,12 +19,12 @@ async function offer(tries = 0) {
   const card = document.createElement('div');
   card.id = 'cosOwnerAlerts';
   card.setAttribute('role', 'dialog');
-  card.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:8500;background:#0a1b33;color:#fff;border:1px solid #7fb0ff;border-radius:14px;padding:14px;box-shadow:0 12px 40px #000a;font:15px/1.35 system-ui';
+  card.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(88px + env(safe-area-inset-bottom));z-index:8500;background:#111110;color:#fff;border:1px solid #8f7a3a;border-radius:14px;padding:14px;box-shadow:0 12px 40px #000a;font:15px/1.35 system-ui';
   const words = document.createElement('div');
   words.textContent = 'Get your COS morning summary and down alerts on this phone.';
   const button = (label, solid) => {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
-    b.style.cssText = 'margin:10px 8px 0 0;padding:10px 14px;border-radius:10px;font:600 15px system-ui;color:#fff;border:1px solid #7fb0ff;background:' + (solid ? '#2a5fc4' : 'transparent');
+    b.style.cssText = 'margin:10px 8px 0 0;padding:10px 14px;border-radius:10px;font:600 15px system-ui;color:' + (solid ? '#1a1408' : '#fff') + ';border:1px solid #8f7a3a;background:' + (solid ? 'linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a) #d4af37' : 'transparent');
     return b;
   };
   const on = button('Turn on notifications', true), no = button('Not now', false);

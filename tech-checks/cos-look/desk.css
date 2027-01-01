@@ -97,12 +97,12 @@ html body #appView #view-it button.cos-ticketfree-launch:is(:hover,:focus-visibl
 /* ---- Step-by-step screens in the COS look (James, 15 Dec 2026: big buttons, simple to follow). One question per screen:
    a green Tech Check step header, a big question, big choices, and the gold Next. Pass / Problem keep green / red: those are
    the answers themselves, not decoration. Nothing here changes a label, a step or a rule. */
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide{position:relative!important;margin:0 0 18px!important;padding:14px 16px 14px 22px!important;border:1px solid rgba(47,211,166,.3)!important;border-radius:18px!important;overflow:hidden!important;
-  background:linear-gradient(120deg,rgba(47,211,166,.14),transparent 62%),linear-gradient(180deg,#161616,#0e0e0e)!important;box-shadow:0 12px 26px -20px rgba(47,211,166,.9)!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#2fd3a6;box-shadow:0 0 16px #2fd3a6}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-count{color:#7fe8c8!important;font:800 14px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.14em!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide{position:relative!important;margin:0 0 18px!important;padding:14px 16px 14px 22px!important;border:1px solid rgba(226,181,68,.36)!important;border-radius:18px!important;overflow:hidden!important;
+  background:linear-gradient(120deg,rgba(226,181,68,.12),transparent 62%),linear-gradient(180deg,#161616,#0e0e0e)!important;box-shadow:0 12px 26px -20px rgba(226,181,68,.8)!important}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:#e2b544;box-shadow:0 0 16px #e2b544}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-count{color:#f2d680!important;font:800 14px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:.14em!important}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-bar{height:12px!important;background:#242424!important;margin:10px 0 12px!important}
-html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-bar>div{background:linear-gradient(90deg,#2fd3a6,#7fe8c8)!important;box-shadow:0 0 12px rgba(47,211,166,.6)}
+html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-bar>div{background:linear-gradient(90deg,#e2b544,#f6dc84)!important;box-shadow:0 0 12px rgba(226,181,68,.55)}
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided .tc-guide-name{color:#f6f7fa!important;font:850 26px/1.2 system-ui,Arial,sans-serif!important;letter-spacing:-.015em!important;margin:4px 0 0!important}
 /* Words, fields and boxes big enough to read and tap in the sun */
 html body #appView :is(#view-it,#view-svc,#view-service) .tc-transfer form.tc-guided label{font-size:18px!important;line-height:1.35!important}

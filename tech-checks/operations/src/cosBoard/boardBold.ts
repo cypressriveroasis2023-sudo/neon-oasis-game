@@ -42,40 +42,44 @@ export const BOLD_ICONS: Record<string, string> = {
   chip: SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
 };
 
-/* One colour and one icon per section, by the title the card already uses. */
+/* One icon per section, by the title the card already uses. */
+/* One gold for every section, tab and heading tile (James, 1 Jan 2027, phone photo of a unit card with a teal Email a
+   vendor tile, an orange Fix record tile and grey ones: "Color"; the COS look is red, black, gold and white). The icon
+   says which section it is; the colour no longer does. Up / Down / Unknown keep their own status colours. */
+const GOLD = '#e2b544';
 const TONES: Array<[RegExp, string, string]> = [
-  [/^Cameras/, '#eee7d3', 'cam'],
-  [/^Router/, '#e8c25a', 'router'],
-  [/^Power/, '#ffc94d', 'power'],
-  [/^Where it is/, '#eee7d3', 'pin'],
-  [/^(Open in other apps|Other apps|VCC|Star4Live)/, '#eee7d3', 'apps'],
-  [/^Fix (the )?record/, '#ff9b50', 'fix'],
-  [/^Email a vendor/, '#2fd3a6', 'mail'],
-  [/^Details/, '#b7b0a0', 'details'],
-  [/^Set by hand/, '#f2d680', 'hist'],
-  [/^Web ports/, '#e8c25a', 'network'],
-  [/^Camera settings/, '#eee7d3', 'sliders'],
-  [/^Match Watchful/, '#f1ba68', 'check'],
-  [/^Firmware/, '#eee7d3', 'chip'],
-  [/^Offline clips/, '#ff7a3d', 'clip'],
-  [/^Camera Desk/, '#f2c14e', 'desk'],
-  [/^Holiday schedule/, '#f2d680', 'holiday'],
-  [/^(Schedule|Watchful)/, '#eee7d3', 'cal'],
-  [/^Before it went offline/, '#ff7a3d', 'hist'],
+  [/^Cameras/, GOLD, 'cam'],
+  [/^Router/, GOLD, 'router'],
+  [/^Power/, GOLD, 'power'],
+  [/^Where it is/, GOLD, 'pin'],
+  [/^(Open in other apps|Other apps|VCC|Star4Live)/, GOLD, 'apps'],
+  [/^Fix (the )?record/, GOLD, 'fix'],
+  [/^Email a vendor/, GOLD, 'mail'],
+  [/^Details/, GOLD, 'details'],
+  [/^Set by hand/, GOLD, 'hist'],
+  [/^Web ports/, GOLD, 'network'],
+  [/^Camera settings/, GOLD, 'sliders'],
+  [/^Match Watchful/, GOLD, 'check'],
+  [/^Firmware/, GOLD, 'chip'],
+  [/^Offline clips/, GOLD, 'clip'],
+  [/^Camera Desk/, GOLD, 'desk'],
+  [/^Holiday schedule/, GOLD, 'holiday'],
+  [/^(Schedule|Watchful)/, GOLD, 'cal'],
+  [/^Before it went offline/, GOLD, 'hist'],
   /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */
-  [/^(Truck inspections|Tech check)/, '#2fd3a6', 'check'],
-  [/^(What is on each truck|Truck standard|Truck inventory|Shelf stock|Units)/, '#f2d680', 'shop'],
-  [/^SIM/, '#e8c25a', 'chip'],
-  [/^What's going on/, '#ff7a80', 'alert'],
-  [/^(Sent to IT|Waiting on vendor)/, '#2fd3a6', 'mail'],
-  [/^(Punch list|Fixed in the last|New since|Still down|Morning list)/, '#ff8fb0', 'punch'],
-  [/^(Other COS screens|Open)$/, '#eee7d3', 'apps'],
-  [/^(What it says|What to do|Fix it)/, '#ff9b50', 'fix'],
-  [/^(Handoff|Returns|Check)/, '#2fd3a6', 'check'],
+  [/^(Truck inspections|Tech check)/, GOLD, 'check'],
+  [/^(What is on each truck|Truck standard|Truck inventory|Shelf stock|Units)/, GOLD, 'shop'],
+  [/^SIM/, GOLD, 'chip'],
+  [/^What's going on/, GOLD, 'alert'],
+  [/^(Sent to IT|Waiting on vendor)/, GOLD, 'mail'],
+  [/^(Punch list|Fixed in the last|New since|Still down|Morning list)/, GOLD, 'punch'],
+  [/^(Other COS screens|Open)$/, GOLD, 'apps'],
+  [/^(What it says|What to do|Fix it)/, GOLD, 'fix'],
+  [/^(Handoff|Returns|Check)/, GOLD, 'check'],
 ];
 export function boldTone(title: string): {c: string, icon: string} {
   for (const [re, c, icon] of TONES) if (re.test(title)) return {c, icon};
-  return {c: '#b7b0a0', icon: 'details'};
+  return {c: GOLD, icon: 'details'};
 }
 /* The coloured icon tile. Built with innerHTML from the fixed strings above only. */
 export function boldIcon(name: string, cls = 'fi'): HTMLSpanElement {
@@ -129,20 +133,20 @@ const TILE = (size: number, radius: number) => `content:"";flex:none;display:inl
   background:var(--icu) center/60% no-repeat,linear-gradient(150deg,color-mix(in srgb,var(--tone) 82%,#fff),var(--tone) 45%,color-mix(in srgb,var(--tone) 72%,#000));
   box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.45);-webkit-mask:none;mask:none;opacity:1`;
 const TABS: Array<[string, string, string]> = [
-  ['tabBoard', 'board', '#f2d680'], ['tabSites', 'pin', '#34d399'], ['tabMap', 'map', '#eee7d3'], ['tabCams', 'cam', '#eee7d3'], ['tabDown', 'bell', '#ff9b50'],
-  ['tabWall', 'wall', '#e8c25a'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#eee7d3'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#b7b0a0'],
-  ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#eee7d3'],
+  ['tabBoard', 'board', GOLD], ['tabSites', 'pin', GOLD], ['tabMap', 'map', GOLD], ['tabCams', 'cam', GOLD], ['tabDown', 'bell', GOLD],
+  ['tabWall', 'wall', GOLD], ['tabSd', 'sd', GOLD], ['tabSched', 'cal', GOLD], ['tabTech', 'check', GOLD], ['tabManager', 'person', GOLD],
+  ['tabPunch', 'punch', GOLD], ['tabActivity', 'hist', GOLD],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
-  ['tabShelf', 'shop', '#f2d680'], ['tabInvestigations', 'search', '#58dbc0'], ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
+  ['tabShelf', 'shop', GOLD], ['tabInvestigations', 'search', GOLD], ['tabFoot', 'desk', GOLD], ['tabMotion', 'eye', GOLD],
 ];
 const TAB_CSS = TABS.map(([id, icon, c]) => `#${id}{--tone:${c};--ic:${MASK(icon)};--icu:${ICON_URL(icon)}}`).join('\n');
 /* Counts and page headings: each gets its icon tile. Status counts keep their status colour (--c). */
 const ICONS_FOR: Array<[string, string, string]> = [
   ['#kpi .tile.t-up', 'ok', 'var(--c)'], ['#kpi .tile.t-down', 'alert', 'var(--c)'], ['#kpi .tile.t-unknown', 'search', 'var(--c)'], ['#kpi .tile.t-issues', 'cam', 'var(--c)'],
-  ['#kpi .field-total', 'pin', '#f2d680'], ['#shoprow .mini:nth-child(1)', 'shop', '#eee7d3'], ['#shoprow .mini:nth-child(2)', 'ok', '#34d399'], ['#shoprow .mini:nth-child(3)', 'details', '#b7b0a0'],
+  ['#kpi .field-total', 'pin', GOLD], ['#shoprow .mini:nth-child(1)', 'shop', GOLD], ['#shoprow .mini:nth-child(2)', 'ok', GOLD], ['#shoprow .mini:nth-child(3)', 'details', GOLD],
   ['#tvTiles .tile.t-up', 'ok', 'var(--c)'], ['#tvTiles .tile.t-down', 'alert', 'var(--c)'], ['#tvTiles .tile.t-unknown', 'search', 'var(--c)'], ['#tvTiles .tile.t-issues', 'cam', 'var(--c)'],
-  ['#count', 'board', '#f2d680'], ['#camCount', 'cam', '#eee7d3'], ['#punchCount', 'punch', '#ff8fb0'], ['#actNote', 'hist', '#eee7d3'], ['#actCount', 'hist', '#eee7d3'],
-  ['.dnhead .dnh', 'bell', '#ff9b50'], ['details.dnfold>summary', 'hist', '#eee7d3'], ['.wtop h2', 'wall', '#e8c25a'], ['#mapNote .mapkey>summary', 'map', '#eee7d3'],
+  ['#count', 'board', GOLD], ['#camCount', 'cam', GOLD], ['#punchCount', 'punch', GOLD], ['#actNote', 'hist', GOLD], ['#actCount', 'hist', GOLD],
+  ['.dnhead .dnh', 'bell', GOLD], ['details.dnfold>summary', 'hist', GOLD], ['.wtop h2', 'wall', GOLD], ['#mapNote .mapkey>summary', 'map', GOLD],
 ];
 const ICON_CSS = ICONS_FOR.map(([sel, icon, c]) => `#cosb ${sel}{--tone:${c};--icu:${ICON_URL(icon)}}`).join('\n');
 
@@ -159,7 +163,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb .inv-sub-btn[aria-pressed="true"]{background:var(--cos-gold-button,#e5c489);color:var(--cos-gold-button-ink,#ffffff);box-shadow:0 6px 18px -8px #d4af37}
 @media(max-width:620px){#cosb .inv-sub{display:flex}#cosb .inv-sub-btn{flex:1 1 0;min-width:0}}
 #cosb .inv-sub-btn:focus-visible{outline:2px solid var(--cos-lux-strong,#ecd4a3);outline-offset:2px}
-#cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#58dbc0;color:#05231e;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
+#cosb #tabInvestigations[data-count]::after{content:attr(data-count);background:#e2b544;color:#1a1408;border-radius:20px;min-width:21px;padding:2px 6px;font-size:12px}
 #cosb #tabInvestigations[data-count][data-urgent]::after{background:#e5243b;color:#fff}
 #cosb:not(.tv) .tabs .tab:hover{color:#f4f3f0;border-color:color-mix(in srgb,var(--tone) 45%,transparent)}
 #cosb:not(.tv) .tabs .tab[aria-selected="true"]{color:#fff;border-color:color-mix(in srgb,var(--tone) 75%,transparent);
@@ -187,8 +191,8 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb.wide:not(.tv) .wgrid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
 
 /* ---------- Wall: the SD cards look ---------- */
-.wtop{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 14px;border-radius:20px;border:1px solid rgba(34,195,230,.3);
-  background:radial-gradient(90% 120% at 100% 0%,rgba(34,195,230,.18),transparent 60%),linear-gradient(160deg,#131211,#0d0c0c)}
+.wtop{position:relative;overflow:hidden;margin:4px 0 14px;padding:18px 18px 14px;border-radius:20px;border:1px solid rgba(226,181,68,.34);
+  background:radial-gradient(90% 120% at 100% 0%,rgba(226,181,68,.16),transparent 60%),linear-gradient(160deg,#131211,#0d0c0c)}
 .wtop h2{margin:2px 0 4px!important;font-size:clamp(22px,3.2vw,28px)!important;font-weight:900;color:#fff!important;letter-spacing:-.015em}
 .wtop h2{display:flex;align-items:center;gap:12px}
 .wtop h2::before{${TILE(38, 12)}}
@@ -223,7 +227,7 @@ export const BOLD_CSS = TAB_CSS + '\n' + ICON_CSS + PICTURE_VIEWER_CSS + `
 #cosb #panel .card-shortcuts .card-jump.bold:disabled{opacity:.62;cursor:not-allowed;filter:saturate(.55)}
 #cosb #panel .card-shortcuts a.card-app.bold{color:#f8f7f6}
 #cosb #panel .card-shortcuts a.card-app.bold::after{content:"";position:absolute;top:8px;right:9px;margin:0;width:13px;height:13px;
-  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 12L12 4M5 4H12V11' fill='none' stroke='%23aab5ff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+  background:center/contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 12L12 4M5 4H12V11' fill='none' stroke='%23f2d680' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 @media (min-width:621px){#cosb #panel .card-shortcuts{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}}
 
 #cosb #panel .card-shortcuts .card-jump.bold[aria-expanded="true"]{border-color:var(--tone);box-shadow:inset 0 0 0 2px var(--tone)}

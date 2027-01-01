@@ -150,7 +150,7 @@ async function readableOnSurface(locator){
     if(!await item.isVisible())continue;
     const background=await item.evaluate(el=>{
       for(let node=el;node;node=node.parentElement){const color=getComputedStyle(node).backgroundColor;if(color!=='rgba(0, 0, 0, 0)')return color;}
-      return 'rgb(11, 17, 28)';
+      return 'rgb(0, 0, 0)';
     });
     await readable(item,background);
   }
@@ -162,7 +162,7 @@ test('real injected IT dashboard and native question surfaces remain dark',async
   await expect(page.locator('#view-it .wl-it-command-shell')).toBeVisible();
   for(const width of [320,390,768,1440]){
     await page.setViewportSize({width,height:1000});
-    await expect(page.locator('#view-it .wl-it-command-shell')).toHaveCSS('background-color','rgb(17, 27, 42)');
+    await expect(page.locator('#view-it .wl-it-command-shell')).toHaveCSS('background-color','rgb(13, 13, 12)');
     await readableOnSurface(page.locator('.wl-it-command-shell h1,.wl-it-command-shell h2,.wl-it-command-stats span,.wl-it-command-stats small,.wl-it-readiness-actions b,.wl-it-readiness-actions span,.wl-it-empty,.wl-it-quick-grid b,.wl-it-quick-grid span'));
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
     await page.screenshot({path:testInfo.outputPath(`dark-it-dashboard-${width}.png`),fullPage:true});
@@ -170,7 +170,7 @@ test('real injected IT dashboard and native question surfaces remain dark',async
   await page.evaluate(()=>{
     document.querySelector('#wlItHome').innerHTML='<div class="wl-head"><div class="kicker">IT READINESS</div><h2>Equipment check</h2></div><div class="wl-question"><div class="qnum">Required step</div><div class="qtext">Is the camera recording?</div><div class="wl-options"><button class="pass on">Yes, verified</button><button class="fail">No, needs work</button></div><div class="wl-proof"><div class="wl-note">Keep the required evidence attached.</div></div></div><div class="wl-stop"><b>Release blocked</b><div class="small">Required evidence is missing.</div></div><div class="wl-history"><details class="wl-status-complete" open><summary>Completed check</summary><div class="body">Verified synthetic state</div></details><details class="wl-status-waiting"><summary>Waiting for a check</summary></details></div>';
   });
-  for(const selector of ['.wl-head','.wl-question','.wl-proof']) await expect(page.locator(selector)).toHaveCSS('background-color','rgb(17, 27, 42)');
+  for(const selector of ['.wl-head','.wl-question','.wl-proof']) await expect(page.locator(selector)).toHaveCSS('background-color','rgb(13, 13, 12)');
   await readableOnSurface(page.locator('.wl-head h2,.qnum,.qtext,.wl-options button,.wl-note,.wl-stop b,.wl-stop .small,.wl-history summary'));
   await page.screenshot({path:testInfo.outputPath('dark-native-question.png'),fullPage:true});
 });
@@ -182,7 +182,7 @@ test('real dynamically injected owner and technician menus keep dark readable di
     const panel=page.locator('#wlTechMenuPanel');
     for(const width of [320,390,768,1440]){
       await page.setViewportSize({width,height:1000});
-      await expect(panel.locator('.wl-menu-sheet')).toHaveCSS('background-color','rgb(17, 27, 42)');
+      await expect(panel.locator('.wl-menu-sheet')).toHaveCSS('background-color','rgb(13, 13, 12)');
       await readableOnSurface(panel.locator('h2,b,small,.wl-menu-section-label'));
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width+1);
       if(width===390||width===1440)await page.screenshot({path:testInfo.outputPath(`dark-native-menu-${role}-${width}.png`)});

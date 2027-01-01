@@ -658,7 +658,7 @@ async function count() {
   } finally { counting = false; }
 }
 if (typeof document !== 'undefined') {
-  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=sniper-2-4-20261228', import.meta.url).href; document.head.append(css);
+  const css = node('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=gold-20270101', import.meta.url).href; document.head.append(css);
   const schedule = () => { if (scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; sync(); }); };
   new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
   for (const e of ['techcheck:view-changed', 'techcheck:data-refreshed', 'pageshow', 'online', 'techcheck:ticketfree-return-saved']) window.addEventListener(e, () => { lastCount = 0; schedule(); });

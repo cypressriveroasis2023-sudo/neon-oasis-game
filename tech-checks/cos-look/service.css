@@ -94,3 +94,16 @@ html body #appView:has(:is(#view-svc,#view-it):not(.hidden)){min-height:100dvh!i
 /* James 2:02 PM CT: no scroll bar down the side. The page still scrolls by finger, wheel and keys. */
 html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{scrollbar-width:none!important}
 html:has(#appView :is(#view-svc,#view-it):not(.hidden))::-webkit-scrollbar,html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+
+/* ---------- 1 Jan 2027: gold all the way, no blue (James, phone photos of Tech Check: "Color") ----------
+   The older navy theme is answered rule for rule by company-host-gold.css. These are the pieces it cannot reach. */
+/* The one main button on the older Service and IT screens is COS gold with dark words; every other button there is black with a gold edge. */
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child){
+  background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%) #d4af37!important;color:#1a1408!important;border-color:#fff3c4!important;font-weight:800!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child) :is(b,strong,small,span){color:#1a1408!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child):disabled{opacity:.55}
+/* "All required checks passed" is green, because green means done. */
+html body #appView :is(#view-it,#view-svc,#view-service) .wl-service-good{background:#12291c!important;border-color:#2f9e5c!important;color:#e9fff1!important}
+/* A typed-in box inside a sheet. */
+html body :is(dialog,[role="dialog"]) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){background-color:#0d0d0d!important;color:#f5f3ee!important;border-color:#8f7a3a!important}
+html body :is(dialog,[role="dialog"]) :is(input,textarea)::placeholder{color:#b9b3a3!important;opacity:1}

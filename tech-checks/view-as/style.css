@@ -8,11 +8,11 @@ html.cos-view-as-open,html.cos-view-as-open body{overflow:hidden!important}
   border-bottom:1px solid rgba(226,181,68,.42);box-shadow:0 10px 24px -16px rgba(226,181,68,.8)}
 .cos-view-as-who{display:flex;align-items:center;gap:10px;min-width:0}
 .cos-view-as-who>span{font:800 12px/1 system-ui,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#e2b544;white-space:nowrap}
-.cos-view-as-picks{display:flex;gap:6px;padding:4px;border-radius:16px;background:#0a0d12;border:1px solid #2a3240}
-.cos-view-as .cos-view-as-pick{appearance:none;min-width:76px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid transparent;background:transparent;color:#c3cad6;font:800 17px/1 system-ui,Arial,sans-serif;cursor:pointer}
-.cos-view-as .cos-view-as-pick[aria-pressed="true"]{color:#1a1408;background:#e2b544 linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a);border-color:rgba(140,180,255,.6);box-shadow:0 6px 16px -8px #e2b544}
+.cos-view-as-picks{display:flex;gap:6px;padding:4px;border-radius:16px;background:#0a0a0a;border:1px solid #4f4424}
+.cos-view-as .cos-view-as-pick{appearance:none;min-width:76px;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid transparent;background:transparent;color:#e6dfca;font:800 17px/1 system-ui,Arial,sans-serif;cursor:pointer}
+.cos-view-as .cos-view-as-pick[aria-pressed="true"]{color:#1a1408;background:#e2b544 linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a);border-color:rgba(255,255,255,.6);box-shadow:0 6px 16px -8px #e2b544}
 .cos-view-as .cos-view-as-back{appearance:none;min-height:48px;padding:0 16px;border-radius:14px;border:1px solid rgba(226,181,68,.55);background:#141414;color:#f3e3bd;font:800 16px/1 system-ui,Arial,sans-serif;cursor:pointer;white-space:nowrap}
-.cos-view-as :is(.cos-view-as-pick,.cos-view-as-back):focus-visible{outline:3px solid #92caff;outline-offset:2px}
+.cos-view-as :is(.cos-view-as-pick,.cos-view-as-back):focus-visible{outline:3px solid #f2d680;outline-offset:2px}
 .cos-view-as-line{grid-column:1/-1;margin:0;font:650 14px/1.35 system-ui,Arial,sans-serif;color:#a9b1bf;min-height:19px}
 .cos-view-as-line[data-tone="ok"]{color:#9fe3c8}
 .cos-view-as-line[data-tone="warn"]{color:#f3d48a}
