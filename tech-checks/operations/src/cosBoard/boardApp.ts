@@ -38,6 +38,7 @@ import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, sta
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
+import {swapWords, swapOrder, swapsToFix, unitTyped, UNIT_SWAP_CSS, type UnitSwap} from './boardUnitSwaps';
 import {HOLIDAY_CSS, makeHoliday} from './boardHoliday';
 import {UPDOWN_CSS, makeUpdown} from './boardUpdown';
 import {WEP_CSS, makeWep} from './boardWep';
@@ -837,7 +838,7 @@ const RESTART_CSS = `
 #mgShelfBox .shwaits{margin-top:12px}#mgShelfBox .shwaits h5{margin:0 0 8px;font-size:15px;color:var(--warn)}#mgShelfBox .shwait{border:2px dashed rgba(237,194,123,.55);background:#131211}#mgShelfBox .shneeds{display:block;margin:2px 0;font-size:15px;font-weight:700;color:var(--warn);overflow-wrap:anywhere}
 #mgShelfBox .shhint{margin:10px 0 6px;font-size:14px;color:var(--tx2)}#mgShelfBox .shopen{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:6px}#mgShelfBox .shspot{display:grid;place-items:center;box-sizing:border-box;width:100%;min-width:0;min-height:44px;margin:0;padding:0;border:2px dashed rgba(242,214,128,.45);border-radius:10px;background:transparent;color:var(--tx2);font-family:inherit;font-size:15px;font-weight:700}#mgShelfBox button.shspot{cursor:pointer}
 `;
-const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + HOLIDAY_CSS + UPDOWN_CSS + WEP_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
+const style = document.createElement('style'); style.textContent = CAMERA_EVIDENCE_CSS + BOARD_CSS + ROUTER_CSS + FIX_CSS + DOWN_CSS + VENDOR_CSS + CARD_CSS + COS_BOARD_THEME_CSS + FLEET_FOCUS_CSS + CAMERA_CARD_PARITY_CSS + RESPONSIVE_BOARD_CSS + TV_SCREENS_CSS + STAND_CSS + DESK_CSS + CAMSET_CSS + MATCH_CSS + UNIT_SWAP_CSS + HOLIDAY_CSS + UPDOWN_CSS + WEP_CSS + FW_CSS + RECHECK_CSS + RESET_CSS + FOOT_CSS + SD_CSS + WALL_CSS + BOLD_CSS + SCHEDULE_CSS + RESTART_CSS;
 const frame = document.createElement('template'); frame.innerHTML = SHELL;
 root.append(style, frame.content);
 const cleanups=[];
@@ -1535,6 +1536,10 @@ async function loadFix(){
   const seq=++FX.readSeq;
   try{ const r = await hooks.fix.read(); if(seq!==FX.readSeq) return; FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
   catch(e){ if(seq!==FX.readSeq) return; FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
+  if(typeof hooks.fix.unitSwaps==="function"){
+    try{ const l = await hooks.fix.unitSwaps(); if(seq!==FX.readSeq) return; US.list=l; US.err=""; }
+    catch(e){ if(seq!==FX.readSeq) return; US.err=(e && e.message) || "The unit swaps could not be read."; }
+  }
   if(typeof hooks.fix.trackers==="function"){
     try{ const t = await hooks.fix.trackers(); if(seq!==FX.readSeq) return; TR.items=t.items; TR.recons=t.recons||[]; TR.boardAt=t.boardAt; TR.err=""; }
     catch(e){ if(seq!==FX.readSeq) return; TR.err=(e && e.message) || "The unknown Sniper list could not be read."; }
@@ -1573,6 +1578,64 @@ async function fixTrackers(){
   render();
 }
 const fxCan = () => S.can===true && !!(hooks && hooks.fix);
+/* Unit swaps (James, 1 Jan 2027: "My way every time"). COS follows a logged swap on the holiday lists by itself; the mHelp
+   API cannot move a unit, so each card says what is still to change in mHelp by hand. */
+const US = { list:null, err:"", busy:false, said:null, tone:"work", old:"", nu:"", note:"", undo:null };
+function usSay(text,tone){ US.said=text; US.tone=tone||"work"; if(S.view==="punch" && S.psec==="fix") drawFix(); }
+async function usLog(){
+  if(US.busy || !fxCan() || typeof hooks.fix.logSwap!=="function") return;
+  const o=US.old.trim(), n=US.nu.trim();
+  if(!unitTyped(o) || !unitTyped(n)){ usSay("Type both units, like Spotter 292 and Spotter 245.","down"); return; }
+  if(o.toUpperCase()===n.toUpperCase()){ usSay("The unit that came out and the unit that went in are the same.","down"); return; }
+  US.busy=true; usSay("Logging "+o+" → "+n+"…","work");
+  try{
+    const r = await hooks.fix.logSwap(o,n,US.note.trim());
+    US.old=""; US.nu=""; US.note="";
+    try{ US.list = await hooks.fix.unitSwaps(); US.err=""; }catch(_){ /* the card still says it was logged */ }
+    US.busy=false;
+    usSay("Logged "+r.old+" → "+r.new+". COS puts "+r.new+" in "+r.old+"'s place on any holiday list by itself. The card below says what to change in mHelp.","up");
+  }catch(e){ US.busy=false; usSay((e && e.message) || "COS could not log the swap.","down"); }
+}
+async function usCancel(id){
+  if(US.busy || !fxCan() || typeof hooks.fix.cancelSwap!=="function") return;
+  if(US.undo!==id){ US.undo=id; drawFix(); return; }
+  US.busy=true; US.undo=null; usSay("Taking it back…","work");
+  try{
+    await hooks.fix.cancelSwap(id);
+    try{ US.list = await hooks.fix.unitSwaps(); }catch(_){ /* next read */ }
+    US.busy=false; usSay("Taken back. COS no longer follows that swap; anything it already changed on a holiday list stays as it is.","work");
+  }catch(e){ US.busy=false; usSay((e && e.message) || "COS could not take it back.","down"); }
+}
+function unitSwapBox(can){
+  if(!hooks?.fix || typeof hooks.fix.unitSwaps!=="function") return null;
+  const list = swapOrder((US.list||[]).filter(x=>!x.cancelledAt || Date.now()-Date.parse(x.cancelledAt)<3*864e5));
+  const open = swapsToFix(US.list||[]);
+  const field=(label,key,ph)=>h("label",null,label,h("input",{type:"text","aria-label":label,placeholder:ph,value:US[key],maxlength:60,autocomplete:"off",
+    oninput:e=>{US[key]=e.target.value;},onkeydown:e=>{if(e.key==="Enter"){e.preventDefault();usLog();}}}));
+  const form = can && typeof hooks.fix.logSwap==="function" ? h("form",{onsubmit:e=>{e.preventDefault();usLog();}},
+    field("Came out","old","Spotter 292"), field("Went in","nu","Spotter 245"),
+    h("label",{class:"usnote"},"Note (optional)",h("input",{type:"text","aria-label":"Swap note",value:US.note,maxlength:500,oninput:e=>{US.note=e.target.value;}})),
+    h("div",{class:"usgo"},h("button",{class:"fgo",type:"submit",disabled:US.busy},US.busy?"Logging…":"Log swap"))) : null;
+  const cards = list.map(x=>{
+    const w = swapWords(x, at=>when(Date.parse(at)/1000));
+    return h("article",{class:"usc "+w.tone,"aria-label":w.title},
+      h("div",{class:"ust"},h("strong",{text:w.title}),h("span",{class:"uss",text:w.state})),
+      h("div",{class:"usm",text:w.meta}),
+      x.note ? h("div",{class:"usm",text:"Note: "+x.note}) : null,
+      w.todo.length ? h("ol",null,w.todo.map(t=>h("li",{text:t}))) : null,
+      can && !x.cancelledAt && typeof hooks.fix.cancelSwap==="function" ? h("div",{class:"frow"},
+        h("button",{class:"fopen",type:"button",disabled:US.busy,onclick:()=>usCancel(x.id)},US.undo===x.id?"Tap again to take it back":"Take back")) : null);
+  });
+  return h("section",{class:"uswap","aria-label":"Unit swaps"},
+    h("h4",{text:"Unit swaps"+(open?" · "+open+" to fix in mHelp":"")}),
+    h("p",{class:"uswhy",text:"Log a swap and COS follows it by itself on the holiday lists. mHelp cannot be changed by COS, so each swap says what to change there."}),
+    form,
+    US.said ? h("div",{class:"fsaid "+US.tone,role:"status",text:US.said}) : null,
+    US.err ? h("div",{class:"fsaid down",role:"status",text:"Could not read the swaps. "+US.err}) : null,
+    !US.list && !US.err ? h("div",{class:"usm",text:"Loading swaps…"}) : null,
+    US.list && !list.length ? h("div",{class:"usm",text:"No swaps in the last 30 days."}) : null,
+    cards.length ? h("div",{class:"uslist"},cards) : null);
+}
 function fxSay(id,text,tone){
   FX.said[id]={text,tone:tone||"work"};
   if(S.view!=="punch" || S.psec!=="fix") return;
@@ -1655,6 +1718,7 @@ function drawFix(tasks=taskList()){
     rows.push(h("div",{class:"pl-notice work",id:"punchProgress","data-task":id},
       FX.name+" · "+(FX.said[id]?.text || TR.said || "Checking…")));
   }
+  if(!filtered){ const box=unitSwapBox(can); if(box) rows.push(box); }
   const ready=trackerLinks(TR.items||[]).length, waiting=(TR.items||[]).filter(x=>x.need==="already_linked").length;
   if(TR.said && !TR.busy) rows.push(notice(TR.said,TR.tone));
   if(ready && !q && (!group || group==="tracker")){

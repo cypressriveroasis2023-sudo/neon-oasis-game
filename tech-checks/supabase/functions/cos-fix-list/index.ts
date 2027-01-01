@@ -10,6 +10,9 @@
 //   trackers -> Operations cos-fix-holds trackers: the Unknown Field Snipers/CAMVs, each ready to link or with what is missing
 //   link_trackers (Owner only) -> Operations cos-fix-holds link_trackers: saves the links the server still offers, then logs
 //              (James, 15 Dec 2026: "there should be a button where i can push it and it fixes what the issues are")
+//   unit_swaps / unit_swap_log / unit_swap_cancel -> public.cos_unit_swaps_v1 / cos_unit_swap_log_v1 / cos_unit_swap_cancel_v1:
+//              swaps COS follows by itself (holiday lists) and what is still to change in mHelp (James, 1 Jan 2027: "My way
+//              every time"; the mHelp API has no equipment update, so COS never writes the move to mHelp itself)
 // Nothing is ever written to mHelpDesk, VCC, InHand or Reconeyez.
 import {inventoryProof} from './inventoryProof.ts';
 import {allowed, mayLink, readFixAsk, actorName, type Profile} from './rules.ts';
@@ -46,7 +49,7 @@ export function createFixList(o: {getEnv: (n: string) => string | undefined; fet
     const r = await request(URL_ + '/rest/v1/rpc/' + name, {method: 'POST', headers: {apikey: SERVICE, Authorization: 'Bearer ' + SERVICE, 'Content-Type': 'application/json'},
       body: JSON.stringify(args), signal: AbortSignal.timeout(15000)});
     const v = await r.json().catch(() => null);
-    if (!r.ok) throw Object.assign(new Error(typeof v?.message === 'string' && v.message.length < 300 ? v.message : 'rpc'), {status: v?.code === '42501' ? 403 : 503});
+    if (!r.ok) throw Object.assign(new Error(typeof v?.message === 'string' && v.message.length < 300 ? v.message : 'rpc'), {status: v?.code === '42501' ? 403 : v?.code === '22023' ? 400 : v?.code === '23505' ? 409 : 503});
     return v;
   }
   async function holds(body: unknown) {
@@ -140,6 +143,22 @@ export function createFixList(o: {getEnv: (n: string) => string | undefined; fet
           p_unit: saved.length + ' linked', p_result: saved.length ? 'applied' : 'not_fixed',
           p_detail: {saved: saved.length, asked: ask.links.length, productIds: saved.slice(0, 60)}}).catch(() => null);
         return reply(done);
+      }
+      if (ask.action === 'unit_swaps') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        return reply({contract: 'COS_UNIT_SWAPS_V1', swaps: await rpc('cos_unit_swaps_v1', {p_days: 30})});
+      }
+      if (ask.action === 'unit_swap_log') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id}); // approved account first, before anything is written
+        const row = await rpc('cos_unit_swap_log_v1', {p_old: ask.old, p_new: ask.new, p_by: name, p_note: ask.note || null});
+        await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: 'unit_swap', p_key: 'swap:' + String(row?.id ?? ''),
+          p_unit: String(row?.new_unit ?? ask.new).slice(0, 120), p_result: 'applied',
+          p_detail: {old: row?.old_unit ?? ask.old, new: row?.new_unit ?? ask.new}}).catch(() => null);
+        return reply({contract: 'COS_UNIT_SWAP_LOGGED_V1', swap: row});
+      }
+      if (ask.action === 'unit_swap_cancel') {
+        await rpc('cos_fix_recent_v1', {p_actor: p.id});
+        return reply({contract: 'COS_UNIT_SWAP_CANCELLED_V1', swap: await rpc('cos_unit_swap_cancel_v1', {p_id: ask.id, p_by: name})});
       }
       return reply(await rpc('cos_fix_log_v1', {p_actor: p.id, p_actor_name: name, p_kind: ask.kind, p_key: ask.key, p_unit: ask.unit,
         p_result: ask.result, p_detail: ask.detail}));

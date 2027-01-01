@@ -2,6 +2,7 @@
 // read: mHelp name holds and the last week of Continues. refresh: ask every source for a reading now.
 // release: take one mHelp name hold off for its exact current name. log: record what a Continue found.
 import {readParentAccessToken} from './cosPowerAlarms';
+import type {UnitSwap} from './cosBoard/boardUnitSwaps';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-fix-list';
 
@@ -111,4 +112,36 @@ export async function readTrackerUnits(fetcher?: typeof fetch, token?: string | 
 
 export async function linkTrackerUnits(links: {productId: string; unitId: string; deviceId: string}[], fetcher?: typeof fetch, token?: string | null): Promise<TrackerLinked> {
   return parseTrackerLinked(await call({action: 'link_trackers', links: links.slice(0, 200)}, fetcher, token));
+}
+
+// Unit swaps (James, 1 Jan 2027: "My way every time"). COS keeps its own record of each swap and follows it on the holiday
+// lists; the mHelp API cannot move a unit, so each swap says what is still to change in mHelp by hand.
+
+const when_ = (v: unknown) => typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null;
+
+export function parseUnitSwaps(v: any): UnitSwap[] {
+  if (!v || v.contract !== 'COS_UNIT_SWAPS_V1' || !Array.isArray(v.swaps)) throw new Error('The unit swaps could not be read.');
+  return v.swaps.flatMap((s: any): UnitSwap[] => {
+    if (!s || !Number.isSafeInteger(s.id) || !str(s.old, 60) || !str(s.new, 60) || !when_(s.at)) return [];
+    const mhelp = s.mhelp === 'done' || s.mhelp === 'to_fix' ? s.mhelp : 'unknown';
+    return [{id: s.id, old: s.old, new: s.new, site: str(s.site) || null, source: s.source === 'techcheck' ? 'techcheck' : 'cos',
+      note: str(s.note, 500) || null, by: str(s.by, 160) || 'COS user', at: s.at, cancelledAt: when_(s.cancelledAt), cancelledBy: str(s.cancelledBy, 160) || null,
+      newAt: str(s.newAt) || null, oldAt: str(s.oldAt) || null, mhelp, newIn: s.newIn === true, oldOut: s.oldOut === true}];
+  });
+}
+
+export async function readUnitSwaps(fetcher?: typeof fetch, token?: string | null): Promise<UnitSwap[]> {
+  return parseUnitSwaps(await call({action: 'unit_swaps'}, fetcher, token));
+}
+
+export async function logUnitSwap(old: string, nu: string, note: string, fetcher?: typeof fetch, token?: string | null): Promise<{id: number; old: string; new: string}> {
+  const v = await call(note ? {action: 'unit_swap_log', old, new: nu, note} : {action: 'unit_swap_log', old, new: nu}, fetcher, token);
+  const s = v?.swap;
+  if (!v || v.contract !== 'COS_UNIT_SWAP_LOGGED_V1' || !s || !Number.isSafeInteger(s.id)) throw new Error('COS could not confirm the swap was logged. Read the list again before logging it twice.');
+  return {id: s.id, old: str(s.old_unit, 60) || old, new: str(s.new_unit, 60) || nu};
+}
+
+export async function cancelUnitSwap(id: number, fetcher?: typeof fetch, token?: string | null): Promise<void> {
+  const v = await call({action: 'unit_swap_cancel', id}, fetcher, token);
+  if (!v || v.contract !== 'COS_UNIT_SWAP_CANCELLED_V1') throw new Error('COS could not confirm the swap was taken back.');
 }
