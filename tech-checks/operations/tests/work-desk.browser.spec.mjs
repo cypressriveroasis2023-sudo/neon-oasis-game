@@ -119,3 +119,18 @@ test('a PO request is approved in two taps and the number is shown; declining ne
   await expect(desk.getByText('No PO requests waiting.')).toBeVisible();
   expect(state.errors).toEqual([]);
 });
+
+test('Owner PO preflight card is explicitly NOT LIVE, disabled by default; no network or PO write',async({page})=>{
+ const preflightRequests=[];
+ page.on('request',r=>{if(r.url().includes('/functions/v1/cos-po-tracker-preflight'))preflightRequests.push(r.url())});
+ const {app,state}=await mount(page);
+ const desk=app.getByRole('region',{name:'Jobs and POs'});
+ await desk.getByRole('button',{name:/PO requests/}).click();
+ const panel=desk.getByRole('region',{name:'PO Tracker verification'});
+ await expect(panel).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Verify PO Tracker'})).toBeDisabled();
+ await expect(panel).toContainText('NOT LIVE · PO ISSUANCE ON HOLD');
+ await expect(panel).toContainText('No request has been sent.');
+ await fits(app);
+ expect(preflightRequests).toEqual([]);expect(writes(state)).toEqual([]);expect(state.errors).toEqual([]);
+});
