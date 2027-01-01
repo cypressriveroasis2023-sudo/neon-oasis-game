@@ -25,17 +25,19 @@ Deno.serve(async req => {
   if (valid !== true) return json({ error: 'Forbidden' }, 403);
   const body = await req.json().catch(() => ({}));
   const preview = typeof body?.preview === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.preview) ? body.preview : null;
+  // {test:"YYYY-MM-DD"}: the Owner asked to see a day now. Always practice, whatever the mode is, and nothing is claimed.
+  const test = !preview && typeof body?.test === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.test) ? body.test : null;
   const { data: plan, error } = await db.rpc('cos_route_text_plan_v1', { p_preview: !!preview });
   if (error || !plan) return json({ ok: false, error: 'plan' }, 502);
-  if (!preview && !plan.run) return json({ ok: true, ran: false, why: plan.why });
-  const day: string = preview ?? plan.day, techs: Tech[] = plan.techs, practice = plan.mode !== 'live', owner = String(plan.owner ?? '');
+  if (!preview && !test && !plan.run) return json({ ok: true, ran: false, why: plan.why });
+  const day: string = preview ?? test ?? plan.day, techs: Tech[] = plan.techs, practice = !!test || plan.mode !== 'live', owner = String(plan.owner ?? '');
   let jobs: Job[] | null = null;
   try {
     const r = await fetch(READ, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-camera-cron-secret': secret }, body: JSON.stringify({ day }), signal: AbortSignal.timeout(90000) });
     const j = r.ok ? await r.json() : null; if (j?.ok === true && j.day === day && Array.isArray(j.jobs)) jobs = j.jobs;
   } catch { /* told below */ }
   if (!jobs) {
-    if (!preview && plan.last_try) { const { data: c } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: 'owner_failed', p_mode: plan.mode }); if (c === true) await sms(owner, 'COS: I could not read the mHelp schedule this morning. No route texts went to the techs. Please check with them.'); }
+    if (!preview && !test && plan.last_try) { const { data: c } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: 'owner_failed', p_mode: plan.mode }); if (c === true) await sms(owner, 'COS: I could not read the mHelp schedule this morning. No route texts went to the techs. Please check with them.'); }
     return json({ ok: false, error: 'schedule_unreadable' }, 502);
   }
   const unassigned = jobs.filter(j => !techs.some(t => jobsFor([j], t.name).length) && jobsFor([j], j.tech ?? '').length).length;
@@ -47,15 +49,15 @@ Deno.serve(async req => {
     words[t.name] = text;
     if (!text) { out.none.push(t.name); continue; }
     if (preview) continue;
-    const { data: claimed } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode });
-    if (claimed !== true) continue;
+    if (!test) { const { data: claimed } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode }); if (claimed !== true) continue; }
     let ok = 0, last = ''; // in order, one at a time, so the stops arrive in order
     for (const [i, part] of text.entries()) { if (i) await new Promise(r => setTimeout(r, 2500)); last = practice ? await sms(owner, `PRACTICE for ${t.name}:\n${part}`) : await sms(t.phone, part); if (last === 'sent') ok++; }
     const status = ok === text.length ? 'sent' : `${ok}_of_${text.length}_${last}`.slice(0, 40);
-    await db.rpc('cos_route_text_finish_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode, p_status: status });
+    if (!test) await db.rpc('cos_route_text_finish_v1', { p_day: plan.sent_day, p_who: t.id, p_mode: plan.mode, p_status: status });
     (status === 'sent' ? out.sent : out.failed).push(t.name);
   }
   if (preview) return json({ ok: true, preview: day, words, ...out, sent: [] });
+  if (test) return json({ ok: true, test: day, ...out });
   const { data: told } = await db.rpc('cos_route_text_claim_v1', { p_day: plan.sent_day, p_who: 'owner_summary', p_mode: plan.mode });
   if (told === true) await sms(owner, 'COS: ' + (practice ? 'PRACTICE. ' : '') + ownerNote(day, out));
   return json({ ok: true, ran: true, mode: plan.mode, day, ...out });
