@@ -38,7 +38,7 @@ import {downView, tabLabel, decisions, headline, alignWithBoard, restartFor, sta
 import {downPlan, planLine} from './boardPlan';
 import {CAMSET_CSS, makeCamSet} from './boardCamSet';
 import {MATCH_CSS, makeMatch} from './boardMatch';
-import {swapWords, swapOrder, swapsToFix, unitTyped, UNIT_SWAP_CSS, type UnitSwap} from './boardUnitSwaps';
+import {swapWords, swapOrder, swapsToFix, unitTyped, swapMoves, UNIT_SWAP_CSS, type UnitSwap, type SwapMove} from './boardUnitSwaps';
 import {HOLIDAY_CSS, makeHoliday} from './boardHoliday';
 import {UPDOWN_CSS, makeUpdown} from './boardUpdown';
 import {WEP_CSS, makeWep} from './boardWep';
@@ -1086,6 +1086,38 @@ function recorderNoVideo(v, now){
   v.why="The recorder answers, but its cameras have sent COS no video"+(last ? " since "+when(Math.round(last/1000)) : "")
     +". Press Reset recorder on this card; if the cameras still send nothing, send a tech.";
 }
+/* James, 1 Jan 2027 ("Yes. I'm just worried there will be a mistake. There can't be a mistake when swapping equipment and
+   keeping track of it all."): a logged unit swap moves the two units on the Board before mHelp is changed: the unit that came
+   out reads Shop, the unit that went in reads Field at the swap's site. Only a swap the server marks follow (not taken back,
+   no clash with another swap or with mHelp, router not somewhere else, mHelp still to change); the board moves a unit only
+   when exactly one counted unit has that name, never a unit set by hand, and never a stand. Once mHelp shows the move,
+   the server stops marking it and mHelp decides again. Nothing here writes anywhere. */
+function followSwaps(vs){
+  const moves=swapMoves(US.list, squash);
+  if(!moves.size) return;
+  const byK=new Map();
+  for(const v of vs){ if(v.counted===false || v.stand) continue; const k=squash(v.k); if(!byK.has(k)) byK.set(k,[]); byK.get(k).push(v); }
+  const one=k=>{ const l=byK.get(k); return l && l.length===1 ? l[0] : null; };
+  const pins=new Map();
+  for(const [k,m] of moves) if(m.role==="in"){ const old=one(squash(m.swap.old)); if(old) pins.set(k,pinOf(old)); }
+  for(const [k,m] of moves){
+    const v=one(k); if(!v || (v.hand && v.hand.place)) continue;
+    if(m.role==="out" && v.place==="field"){
+      v.swap={...m}; v.place="shop"; v.site="";
+      v.status=(v.fs==="up"||v.fs==="issues") ? "shopOnline" : "shop";
+    } else if(m.role==="in" && v.place!=="field"){
+      v.swap={...m, pin:pins.get(k)||null}; v.place="field"; v.site=m.swap.site||"";
+      v.status=v.nm ? "nm" : v.fs;
+    }
+  }
+}
+/* The official field list is mHelp's, except where a trusted swap has moved a unit (followSwaps). */
+function officialField(v){
+  if(v.swap) return v.swap.role==="in";
+  return (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field";
+}
+function swapTag(v){ const s=v.swap; if(!s) return "";
+  return (s.role==="in" ? "Swapped in" : "Swapped out")+" "+when(Math.round(Date.parse(s.swap.at)/1000)); }
 function allViews(){
   // Always start from the untouched feed. A new provider pass retires the temporary recheck.
   S.dev=S.feedCameras;
@@ -1159,6 +1191,7 @@ function allViews(){
     }
     for(const r of rec.mhOnly) vs.push(pseudo(r));
     for(const r of S.mh.shopSupport||[]) if(!rec.duplicateIds.has(r.id)) vs.push(pseudo(r,true));
+    followSwaps(vs);
   }
   const map={}; for(const v of vs) map[v.id]=v; S.vmap=map;
   return vs;
@@ -1238,8 +1271,8 @@ function render(){
   if(TV.on){ drawTv(vs, countsOf(vs)); return; }
   const health = (v:any) => v.place==="field" && (!v.mhOnly || (v.fam!=="Other" && !v.nm));
   const wholeField = S.mh ? [
-    ...vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field")
-      .map(v => v.place === "field" ? (v.mhOnly && !health(v) && !v.nm ? pseudo(v.rec,true) : v) : pseudo(v.mh.rec)),
+    ...vs.filter(officialField)
+      .map(v => v.place === "field" ? (v.mhOnly && !health(v) && !v.nm && !v.swap ? pseudo(v.rec,true) : v) : pseudo(v.mh.rec)),
     ...(S.mh.fieldSupport || []).filter(r=>!S.rec.duplicateIds.has(r.id)).map(standView),
   ] : vs.filter(v => v.place==="field" && v.status!=="excl");
   for(const v of wholeField) if(v.support || !S.vmap[v.id]) S.vmap[v.id]=v;
@@ -1298,7 +1331,7 @@ function render(){
      only narrowed whatever list was open, and the board opens on the down list. A search now looks through every
      unit the board knows (field, shop, stands), whichever count was open. The family chips still narrow it, and
      clearing the box goes back to the list that was open. */
-  const fieldSrc = S.mh ? new Set(vs.filter(v => (v.mhOnly ? v.rec : v.mh && v.mh.rec)?.place === "field").map(v=>v.id)) : null;
+  const fieldSrc = S.mh ? new Set(vs.filter(officialField).map(v=>v.id)) : null;
   const everything = q ? [...new Map([...wholeField, ...vs.filter(v => fieldSrc ? !fieldSrc.has(v.id) : !(v.place==="field" && v.status!=="excl"))].map(v=>[v.id,v])).values()] : null;
   const rows = (everything || (S.filter==="identity" ? S.inventoryIssues : S.filter==="field" || S.filter==="stands" ? wholeField : vs)).filter(v=>{
     if(everything || S.filter==="identity"){ /* Already selected. */ }
@@ -1537,7 +1570,7 @@ async function loadFix(){
   try{ const r = await hooks.fix.read(); if(seq!==FX.readSeq) return; FX.holds=r.holds; FX.holdsError=r.holdsError||""; FX.recent=r.recent||[]; FX.loaded=true; }
   catch(e){ if(seq!==FX.readSeq) return; FX.holdsError=(e && e.message) || "The mHelp name holds could not be read."; }
   if(typeof hooks.fix.unitSwaps==="function"){
-    try{ const l = await hooks.fix.unitSwaps(); if(seq!==FX.readSeq) return; US.list=l; US.err=""; }
+    try{ const l = await hooks.fix.unitSwaps(); if(seq!==FX.readSeq) return; const was=swapSig(US.list); US.list=l; US.err=""; if(swapSig(l)!==was) render(); }
     catch(e){ if(seq!==FX.readSeq) return; US.err=(e && e.message) || "The unit swaps could not be read."; }
   }
   if(typeof hooks.fix.trackers==="function"){
@@ -1580,6 +1613,7 @@ async function fixTrackers(){
 const fxCan = () => S.can===true && !!(hooks && hooks.fix);
 /* Unit swaps (James, 1 Jan 2027: "My way every time"). COS follows a logged swap on the holiday lists by itself; the mHelp
    API cannot move a unit, so each card says what is still to change in mHelp by hand. */
+const swapSig = l => JSON.stringify([...swapMoves(l, squash)].map(([k,m])=>[k,m.role,m.swap.id]));
 const US = { list:null, err:"", busy:false, said:null, tone:"work", old:"", nu:"", note:"", undo:null };
 function usSay(text,tone){ US.said=text; US.tone=tone||"work"; if(S.view==="punch" && S.psec==="fix") drawFix(); }
 async function usLog(){
@@ -1591,7 +1625,7 @@ async function usLog(){
   try{
     const r = await hooks.fix.logSwap(o,n,US.note.trim());
     US.old=""; US.nu=""; US.note="";
-    try{ US.list = await hooks.fix.unitSwaps(); US.err=""; }catch(_){ /* the card still says it was logged */ }
+    try{ US.list = await hooks.fix.unitSwaps(); US.err=""; render(); }catch(_){ /* the card still says it was logged */ }
     US.busy=false;
     usSay("Logged "+r.old+" → "+r.new+". COS puts "+r.new+" in "+r.old+"'s place on any holiday list by itself. The card below says what to change in mHelp.","up");
   }catch(e){ US.busy=false; usSay((e && e.message) || "COS could not log the swap.","down"); }
@@ -1602,7 +1636,7 @@ async function usCancel(id){
   US.busy=true; US.undo=null; usSay("Taking it back…","work");
   try{
     await hooks.fix.cancelSwap(id);
-    try{ US.list = await hooks.fix.unitSwaps(); }catch(_){ /* next read */ }
+    try{ US.list = await hooks.fix.unitSwaps(); render(); }catch(_){ /* next read */ }
     US.busy=false; usSay("Taken back. COS no longer follows that swap; anything it already changed on a holiday list stays as it is.","work");
   }catch(e){ US.busy=false; usSay((e && e.message) || "COS could not take it back.","down"); }
 }
@@ -1628,7 +1662,7 @@ function unitSwapBox(can){
   });
   return h("section",{class:"uswap","aria-label":"Unit swaps"},
     h("h4",{text:"Unit swaps"+(open?" · "+open+" to fix in mHelp":"")}),
-    h("p",{class:"uswhy",text:"Log a swap and COS follows it by itself on the holiday lists. mHelp cannot be changed by COS, so each swap says what to change there."}),
+    h("p",{class:"uswhy",text:"Log a swap and COS follows it by itself: the Board shows the unit that came out in the shop and the unit that went in on the site, and the holiday lists follow. COS checks each swap first and does not follow one that clashes with another swap or with mHelp. mHelp cannot be changed by COS, so each swap says what to change there."}),
     form,
     US.said ? h("div",{class:"fsaid "+US.tone,role:"status",text:US.said}) : null,
     US.err ? h("div",{class:"fsaid down",role:"status",text:"Could not read the swaps. "+US.err}) : null,
@@ -2004,6 +2038,7 @@ function rowEl(v){
   const sub=[h("span",{class:"pill",text:stateWord(v)})];
   sub.push(v.place==="field" ? (v.site||"No site on record") : (v.site||(v.retired?"Retired":"Shop")));
   if(v.edited) sub.push(h("span",{class:"tag",text:"By hand"}));
+  if(v.swap) sub.push(h("span",{class:"tag",text:swapTag(v)}));
   if(v.mhOnly && !v.stand) sub.push(h("span",{class:"tag",text: v.nm ? (v.support || v.type==="Wall-E" ? "Equipment" : "Witness") : "No camera feed"}));
   if(v.status==="down"){ const r=routerRead(v.u); if(r.off) sub.push(h("span",{class:"tag",text:"Router down too"})); else if(r.on) sub.push(h("span",{class:"tag",text:"Router up"})); }
   if(v.srcDiff) sub.push(h("span",{class:"tag",text:SRC(v)+": "+v.feedPlace}));
@@ -3456,7 +3491,7 @@ function drawPanel(){
   let reading;
   if(u.s==="a") reading = u.w && v.last ? (v.last==="online"?"Online":"Offline")+" · reported "+when(u.t)+" · COS's own check last read it "+when(u.wt) : u.t && v.last ? (v.last==="online"?"Online":"Offline")+" · checked "+when(u.t) : "No check on record";
   else reading = u.on+" of "+u.n+" online"+(u.off?" · "+u.off+" offline":"")+(v.unk?" · "+v.unk+" no reading":"")+(u.s==="r"&&u.t?" · last heard "+when(u.t):"");
-  const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
+  const kv=[["Where", (v.place==="field" ? "Field" : "Shop")+(v.hand.place ? " · set by hand" : v.swap ? " · "+swapTag(v).toLowerCase()+" (logged by "+v.swap.swap.by+"; mHelp not changed yet)" : v.mh ? " · per mHelp" : v.identityHold ? " · feed only, not verified" : "")],["Site", v.site|| (v.place==="field"?"No site on record":"—")],["Type", v.type+" · "+v.fam],[src, reading]];
   if(v.srcDiff) kv.splice(2,0,[SRC(v)+" says", (v.feedPlace==="field"?"Field":"Shop")+(v.feedSite?" at "+v.feedSite:"")]);
   if(u.bad) kv.push([u.pulseAt ? "Offline or unverified" : u.off ? (u.s==="v" ? "Star4Live offline" : "Not online") : "No reading", u.bad.split(";").join(", ")]);
   if(v.fs==="down" || v.fs==="issues") kv.push([u.s==="a"?"Last endpoint contact":"Last seen", lastSeenDetail(u.lo, feedNowMs(), u.lv)]);
@@ -3686,6 +3721,7 @@ const recOf = v => v.mhOnly ? v.rec : (S.rec && S.rec.match[v.id] ? S.rec.match[
 /* A pin dropped by hand wins. Otherwise the pin is the site address from mHelp, as the COS app already placed it. */
 function pinOf(v){
   if(v.identityHold) return null;
+  if(v.swap && v.swap.role==="in") return v.swap.pin||null;
   const e=v.e||{};
   if(e.pin && isFinite(+e.pin.lat) && isFinite(+e.pin.lng)) return {lat:+e.pin.lat,lng:+e.pin.lng,kind:"hand"};
   const rec=recOf(v); if(!rec || rec.place!=="field") return null;
