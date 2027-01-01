@@ -2,7 +2,7 @@
    (tech-checks/operations/src/cosTheme.ts). Champagne is chrome only; status colours keep their meaning:
    green = done today. The red COS mark stays. Selectors start "html body #appView #view-svc #wlSvcHome"
    because the Service home forces every button red at two-id strength. */
-:root{--cl-lux:#e2b544;--cl-lux-strong:#ffffff;--cl-lux-soft:rgba(226,181,68,.34);--cl-lux-faint:rgba(226,181,68,.14);--cl-ink:#f1f4f8;--cl-mute:#98a1b0;
+:root{--cl-lux:#e2b544;--cl-lux-strong:#ffffff;--cl-lux-soft:rgba(226,181,68,.34);--cl-lux-faint:rgba(226,181,68,.14);--cl-ink:#f5f3ee;--cl-mute:#b9b3a3;
   --cl-card:radial-gradient(130% 90% at 0% 0%,#1a1a1a 0%,#111111 60%,#0a0a0a 100%);--cl-edge:inset 0 1px 0 rgba(255,255,255,.05),0 8px 20px rgba(0,0,0,.28)}
 
 /* The icon tile, everywhere it is used */
@@ -45,31 +45,31 @@ html body #appView :is(#view-it,#view-svc) button.cl-has-ico:not(.wl-service-act
 .cl-ico[data-ico="bringBack"]{--tone:#ff9b50}
 .cl-ico[data-ico="signFor"]{--tone:#2fd3a6}
 .cl-ico[data-ico="install"]{--tone:#e2b544}
-.cl-ico[data-ico="handOver"]{--tone:#22c3e6}
-.cl-ico[data-ico="whereIs"]{--tone:#b18cff}
+.cl-ico[data-ico="handOver"]{--tone:#e2b544}
+.cl-ico[data-ico="whereIs"]{--tone:#e2b544}
 .cl-ico[data-ico="cancelHandoff"]{--tone:#ff7a80}
 .cl-ico[data-ico="truck"]{--tone:#e2b544}
 .cl-ico[data-ico="truckCheck"]{--tone:#2fd3a6}
 .cl-ico[data-ico="trailer"]{--tone:#e2b544}
-.cl-ico[data-ico="inventory"]{--tone:#7d8bff}
+.cl-ico[data-ico="inventory"]{--tone:#e2b544}
 .cl-ico[data-ico="ticket"]{--tone:#ff8fb0}
-.cl-ico[data-ico="swaps"]{--tone:#22c3e6}
+.cl-ico[data-ico="swaps"]{--tone:#e2b544}
 .cl-ico[data-ico="returnIT"]{--tone:#ff9b50}
-.cl-ico[data-ico="watchful"]{--tone:#a78bfa}
+.cl-ico[data-ico="watchful"]{--tone:#e2b544}
 .cl-ico[data-ico="outToTech"]{--tone:#e2b544}
-.cl-ico[data-ico="outToSite"]{--tone:#b18cff}
+.cl-ico[data-ico="outToSite"]{--tone:#e2b544}
 .cl-ico[data-ico="checkIn"]{--tone:#2fd3a6}
 .cl-ico[data-ico="photo"]{--tone:#ffc94d}
-.cl-ico[data-ico="map"]{--tone:#b18cff}
+.cl-ico[data-ico="map"]{--tone:#e2b544}
 .cl-ico[data-ico="refresh"]{--tone:#e2b544}
 .cl-ico[data-ico="add"]{--tone:#2fd3a6}
 .cl-ico[data-ico="upload"]{--tone:#e2b544}
-.cl-ico[data-ico="link"]{--tone:#22c3e6}
+.cl-ico[data-ico="link"]{--tone:#e2b544}
 .cl-ico[data-ico="warning"]{--tone:#ffb52e}
 .cl-ico[data-ico="flag"]{--tone:#ff7a80}
-.cl-ico[data-ico="person"]{--tone:#b18cff}
-.cl-ico[data-ico="noPhoto"]{--tone:#9aa7bd}
-html body .cl-ico.cl-ico{border:0!important;color:#0b0e14!important;background:linear-gradient(150deg,color-mix(in srgb,var(--tone,#e2b544) 82%,#fff),var(--tone,#e2b544) 45%,color-mix(in srgb,var(--tone,#e2b544) 72%,#000))!important;
+.cl-ico[data-ico="person"]{--tone:#e2b544}
+.cl-ico[data-ico="noPhoto"]{--tone:#b9b3a3}
+html body .cl-ico.cl-ico{border:0!important;color:#1a1408!important;background:linear-gradient(150deg,color-mix(in srgb,var(--tone,#e2b544) 82%,#fff),var(--tone,#e2b544) 45%,color-mix(in srgb,var(--tone,#e2b544) 72%,#000))!important;
   box-shadow:0 6px 16px -4px color-mix(in srgb,var(--tone,#e2b544) 65%,transparent),inset 0 1px 0 rgba(255,255,255,.45)!important}
 html body .cl-ico.cl-ico svg{stroke-width:2.1}
 html body #appView #view-svc #wlSvcHome .wl-service-action-list>button.complete>.cl-ico.cl-ico{--tone:#3fd27f}
@@ -94,3 +94,16 @@ html body #appView:has(:is(#view-svc,#view-it):not(.hidden)){min-height:100dvh!i
 /* James 2:02 PM CT: no scroll bar down the side. The page still scrolls by finger, wheel and keys. */
 html:has(#appView :is(#view-svc,#view-it):not(.hidden)),html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body{scrollbar-width:none!important}
 html:has(#appView :is(#view-svc,#view-it):not(.hidden))::-webkit-scrollbar,html:has(#appView :is(#view-svc,#view-it):not(.hidden)) body::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+
+/* ---------- 1 Jan 2027: gold all the way, no blue (James, phone photos of Tech Check: "Color") ----------
+   The older navy theme is answered rule for rule by company-host-gold.css. These are the pieces it cannot reach. */
+/* The one main button on the older Service and IT screens is COS gold with dark words; every other button there is black with a gold edge. */
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child){
+  background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%) #d4af37!important;color:#1a1408!important;border-color:#fff3c4!important;font-weight:800!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child) :is(b,strong,small,span){color:#1a1408!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.wl-service-start,button[data-wl-submit-inspection],.sh-daily-nav>button:last-child):disabled{opacity:.55}
+/* "All required checks passed" is green, because green means done. */
+html body #appView :is(#view-it,#view-svc,#view-service) .wl-service-good{background:#12291c!important;border-color:#2f9e5c!important;color:#e9fff1!important}
+/* A typed-in box inside a sheet. */
+html body :is(dialog,[role="dialog"]) :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea){background-color:#0d0d0d!important;color:#f5f3ee!important;border-color:#8f7a3a!important}
+html body :is(dialog,[role="dialog"]) :is(input,textarea)::placeholder{color:#b9b3a3!important;opacity:1}

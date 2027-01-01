@@ -15,8 +15,8 @@ import {openUnitPictures} from './field-view.js?v=snipers-20261231';
 import {phoneAlerts, noticeSeen, noticeSeenAgain} from './alerts.js?v=alerts-20261226';
 import {dayState, countDue, todayPlan, itPlan, IT_COPY, todayCard, paintToday, stepScreen, walkthrough} from './today.js?v=sign-first-20261228';
 import {syncCountFirst, unitWatch, sameTruck} from './truck-check.js?v=sign-first-20261228';
-import '../app-fresh.js?v=calm-20261230'; // a page left open since before an update loads the new version when someone comes back to it
-import '../cos-look/service.js?v=big-tiles-20261217'; // the COS look and icons on the rest of the home
+import '../app-fresh.js?v=gold-20270101'; // a page left open since before an update loads the new version when someone comes back to it
+import '../cos-look/service.js?v=gold-20270101'; // the COS look and icons on the rest of the home
 import './inspection-no.js?v=inspection-no-20261229';
 
 const node = (tag, text = '', cls = '') => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -646,7 +646,7 @@ function sync() {
   if (!mounted.hidden) void noticeSeen(s.c, s.id);
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=gold-20261231', import.meta.url).href; document.head.append(css);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./style.css?v=gold-20270101', import.meta.url).href; document.head.append(css);
   document.addEventListener('click', e => {
     if (phoneReceipt && e.target.closest?.('[data-sh-tile], [data-wl-home], [data-wl-service-truck-inventory]')) clearPhoneReceipt();
   }, true);

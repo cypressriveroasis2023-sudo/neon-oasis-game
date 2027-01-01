@@ -20,7 +20,7 @@ const frames = {};
 
 function ensureStyle() {
   if (document.querySelector('link[data-cos-view-as]')) return;
-  const sheet = make('link', {rel: 'stylesheet', href: new URL('./style.css?v=view-as-20261223', import.meta.url).href});
+  const sheet = make('link', {rel: 'stylesheet', href: new URL('./style.css?v=gold-20270101', import.meta.url).href});
   sheet.dataset.cosViewAs = '';
   document.head.append(sheet);
 }

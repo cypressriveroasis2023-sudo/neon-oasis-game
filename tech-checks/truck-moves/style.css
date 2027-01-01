@@ -1,5 +1,5 @@
 /* My truck: phone first. Big buttons (56px+), big numbers, one question per screen. */
-.tm-launch{display:block;width:100%;margin:10px 0;min-height:64px;padding:14px 18px;border:2px solid #3b7892;border-radius:14px;background:#17394a;color:#f2f6fb;font:700 20px/1.25 system-ui;text-align:left;cursor:pointer}
+.tm-launch{display:block;width:100%;margin:10px 0;min-height:64px;padding:14px 18px;border:2px solid #8f7a3a;border-radius:14px;background:#1c1a14;color:#f2f6fb;font:700 20px/1.25 system-ui;text-align:left;cursor:pointer}
 .tm-launch-alert{background:#5a1f24;border-color:#e0313f}
 .tm-dialog{color-scheme:dark;color:#f2f6fb;background:#111111;border:1px solid #606060;border-radius:16px;padding:0 16px 24px;box-sizing:border-box;width:min(560px,calc(100vw - 12px));max-height:calc(100dvh - 12px);overflow:auto;font:18px/1.45 system-ui;overscroll-behavior:contain}
 .tm-dialog::backdrop{background:rgba(0,0,0,.75)}
@@ -48,7 +48,7 @@
 .tm-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .tm-thumbs img{width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid #606060}
 .tm-note{color:#dddddd;font-size:17px}
-.tm-summary{text-align:center;border:2px solid #3b7892;border-radius:14px;padding:16px;margin:12px 0}
+.tm-summary{text-align:center;border:2px solid #8f7a3a;border-radius:14px;padding:16px;margin:12px 0}
 .tm-summary .tm-count{font-size:36px}
 .tm-dialog textarea{width:100%;box-sizing:border-box;min-height:84px;border-radius:12px;border:1px solid #666666;background:#0c0c0c;color:#f2f6fb;font:18px/1.4 system-ui;padding:12px}
 .tm-dialog .cos-daily-signoff{border-top:1px solid #3e3e3e;margin-top:10px;font-size:17px}
@@ -85,7 +85,7 @@
 /* One look with the handoff desk (24 Dec 2026). The main button is COS blue with white words; red is a line or a glow that
    says "this needs you", never a filled button or card; the photo button carries COS's own camera icon. No rule changes. */
 .tm-go{background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%);border:1px solid #fff;color:#1a1408;box-shadow:0 12px 26px -12px rgba(226,181,68,.85),inset 0 1px 0 rgba(255,255,255,.45)}
-.tm-launch-alert{background:#17394a;border-color:#e0313f;box-shadow:0 0 0 3px rgba(227,38,45,.2)}
+.tm-launch-alert{background:#1c1a14;border-color:#e0313f;box-shadow:0 0 0 3px rgba(227,38,45,.2)}
 .tm-alert{border:2px solid #e0313f;background:#171717;box-shadow:0 0 0 3px rgba(227,38,45,.16)}
 .tm-photo{gap:12px;min-height:96px;border:1px solid #fff;border-radius:20px;background:linear-gradient(180deg,#f6dc84 0%,#e2b544 55%,#c9962a 100%);color:#1a1408;font:850 22px/1.2 system-ui,Arial,sans-serif;box-shadow:0 12px 26px -12px rgba(226,181,68,.8),inset 0 1px 0 rgba(255,255,255,.45)}
 .tm-photo.tm-photo-took{min-height:60px;font-size:18px;background:#1c1c1c;border:2px solid #666666;box-shadow:none}

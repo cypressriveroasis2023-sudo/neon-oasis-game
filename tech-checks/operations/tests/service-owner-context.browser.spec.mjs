@@ -100,7 +100,7 @@ test('shared VISION Service presentation keeps real readiness and job actions re
   for(const width of [320,390,768,1024,1440]){
     await page.setViewportSize({width,height:900});
     const layout=await home.evaluate(element=>({background:getComputedStyle(document.getElementById('appView')).backgroundColor,width:innerWidth,scroll:document.documentElement.scrollWidth,controls:[...element.querySelectorAll('button')].map(button=>{const r=button.getBoundingClientRect();return {left:r.left,right:r.right,height:r.height};})}));
-    expect(layout.background).toBe('rgb(11, 17, 28)');
+    expect(layout.background).toBe('rgb(0, 0, 0)'); // black since 1 Jan 2027 (company-host-gold.css); it was the older navy
     expect(layout.scroll).toBeLessThanOrEqual(layout.width);
     const samples=await home.locator('h1,.wl-service-help,.wl-service-action-pill b,.wl-service-action-pill small').evaluateAll(elements=>elements.filter(el=>el.getBoundingClientRect().height).map(el=>{
       let surface=el,background=getComputedStyle(surface).backgroundColor;

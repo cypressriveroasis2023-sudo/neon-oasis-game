@@ -47,8 +47,8 @@ export function decorate(root = document) {
   }
 }
 if (typeof document !== 'undefined') {
-  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./service.css?v=black-page-20261231', import.meta.url).href; document.head.append(css);
-  const desk = document.createElement('link'); desk.rel = 'stylesheet'; desk.href = new URL('./desk.css?v=big-tiles-20261217', import.meta.url).href; document.head.append(desk);
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = new URL('./service.css?v=gold-20270101', import.meta.url).href; document.head.append(css);
+  const desk = document.createElement('link'); desk.rel = 'stylesheet'; desk.href = new URL('./desk.css?v=gold-20270101', import.meta.url).href; document.head.append(desk);
   let queued = false;
   const run = () => { if (queued) return; queued = true; queueMicrotask(() => { queued = false; decorate(); }); };
   new MutationObserver(run).observe(document.body, {subtree: true, childList: true});

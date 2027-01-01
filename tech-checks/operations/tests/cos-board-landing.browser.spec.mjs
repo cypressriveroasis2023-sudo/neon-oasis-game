@@ -2421,7 +2421,7 @@ test('Punch list prioritizes outages, filters work and opens the right camera an
     const headers={'access-control-allow-origin':'*','access-control-allow-methods':'POST,OPTIONS','access-control-allow-headers':'authorization,content-type'};
     if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
     const action=route.request().postDataJSON().action;
-    requests.push(action);
+    if(action!=='unit_swaps')requests.push(action); // the Unit swaps box reads its own list (#1166); this test counts the Fix list's reads
     const json=action==='trackers'?{contract:'COS_FIX_TRACKER_UNITS_V1',items:[
       {productId:'9001',unitNumber:'Test 9001',customer:'Fixture site',verdict:'needs',need:'no_cos_unit'},
       {productId:'9002',unitNumber:'Test 9002',trackerName:'Test 9002',unitId:'11111111-2222-4333-8444-555555555555',deviceId:'100',verdict:'link'}]}

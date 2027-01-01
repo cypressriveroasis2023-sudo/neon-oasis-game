@@ -1,0 +1,77 @@
+/* COS black and gold over the older navy Tech Check theme (James Martin, 1 Jan 2027: "I need the blue to disappear ...
+   Should match the theme of the gold all the way through it").
+   company-host-theme.css is frozen (tests pin its colours), so this file repeats its selectors, rule for rule, with only
+   the colours changed, and is linked right after it: same strength, later in the page, so it wins, and every newer
+   screen style that already beat the older theme still beats this. Built by operations/scripts/gold-overlay.py; do not
+   edit by hand. Nothing here sets display, visibility or pointer-events. */
+:root,html,html[data-theme],body,body[data-theme]{background:#000000;--cos-vision-bg:#000000;--cos-vision-panel:#0d0d0c;--cos-vision-raised:#171716;--cos-vision-border:#4f4424;--cos-vision-text:#f5f3ee;--cos-vision-muted:#b9b3a3;--bg:#000000;--panel:#0d0d0c;--border:#4f4424;--line:#4f4424;--muted:#b9b3a3;--text:#f5f3ee;--accent:#f2d680}
+html body{background:#000000!important;color:#f5f3ee!important}
+html body :is(button,a,input,textarea,select,summary):focus-visible{outline:2px solid #f2d680!important}
+html body #appView{background:#000000!important;color:#f5f3ee!important}
+html body #appView>.mobileTop,html body #appView>.mobileTop>.hero,html body #appView>.mobileTop>.accountbar,html body #appView>.mobileTop>.techStatusRow{background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body #appView>.mobileTop .techBrand h1,html body #appView>.mobileTop :is(#whoName,.brandTitle){color:#f5f3ee!important}
+html body #appView>.mobileTop :is(.small,.pill,label,small),html body #appView>.mobileTop>.techStatusRow :is(b,span){color:#b9b3a3!important}
+html body #appView>.mobileTop :is(button,.pill),html body #appView .mainRoleTabs button{background:#171716!important;color:#e6dfca!important;border-color:#4f4424!important}
+html body #appView .mainRoleTabs button.active{background:#2a2210!important;color:#f2d680!important;border-color:#8f7a3a!important}
+html body #appView :is(#view-it,#view-svc,#view-service){color:#f5f3ee!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.card,.panel,.wl-it-command-panel,.wl-it-command-stat,.wl-it-dashboard-item,.wl-it-readiness-strip,.wl-it-ops-section,.wl-it-hero-greeting,.wl-it-clock-card,.wl-it-weather-card,.wl-service-simple-card,.wl-service-ticket-found,.wl-service-action-pill,.vision-ticket-entry){background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(h1,h2,h3,h4,b,strong){color:#f5f3ee!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(p,small,label,.small,.muted,.wl-it-command-kicker,.wl-service-simple-kicker,.wl-service-help){color:#b9b3a3!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(input:not([type=checkbox]):not([type=radio]),select,textarea){background:#0d0d0c!important;color:#f5f3ee!important;border:1px solid #8f7a3a!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(input,textarea)::placeholder{color:#b9b3a3!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(input[type=checkbox],input[type=radio]){accent-color:#d4af37}
+html body #appView :is(#view-it,#view-svc,#view-service) button{background:#141414!important;border-color:#8f7a3a!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.secondary,button.wl-gray,button.mini,.wl-it-quick-grid button,.wl-it-quick-grid a,.wl-service-action-pill){background:#171716!important;color:#e6dfca!important;border-color:#4f4424!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(button.active,button.selected,[aria-selected=true]){background:#2a2210!important;color:#f2d680!important;border-color:#8f7a3a!important}
+html body #appView #view-it .wl-it-command-shell{background:#0d0d0c!important;border-color:#4f4424!important}
+html body #appView #view-it .wl-it-command-sidebar{background:#171716!important;border-color:#4f4424!important}
+html body #appView #view-it .wl-it-command-nav :is(button,a){color:#b9b3a3!important}
+html body #appView #view-it .wl-it-command-nav .active{background:#2a2210!important;color:#f2d680!important;border-left-color:#f2d680!important}
+html body #appView #view-svc #wlSvcHome{border-color:#4f4424!important}
+html body #appView #view-svc .wl-service-action-pill[data-wl-service-open-job]{border-left-color:#f2d680!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) :is(.wl-app-menu-card,.wl-tech-menu-card,.card,.wl-menu-sheet,.wl-menu-head){background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) :is(.wl-app-menu-item,button){background:#171716!important;color:#e6dfca!important;border-color:#4f4424!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) :is(h1,h2,b,strong){color:#f5f3ee!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) small{color:#b9b3a3!important}
+html body :is(#cosOperationsTechReturn,#cosOperationsReturn,#cosProductionAssignmentsButton){background:#2a2210!important;color:#f2d680!important;border-color:#8f7a3a!important}
+html body :is(#authView,#forcePasswordView,#sessionLoading,.visionLaunch){background:#000000!important;color:#f5f3ee!important}
+html body :is(#authView,#forcePasswordView){--tc-text:#f5f3ee;--tc-muted:#b9b3a3}
+html body :is(#authView,#forcePasswordView) .hero{background:#0d0d0c!important;color:#f5f3ee!important;border:1px solid #4f4424!important}
+html body :is(#authView,#forcePasswordView) .cos-vision-brand strong{color:#f5f3ee!important}
+html body :is(#authView,#forcePasswordView) .cos-vision-brand small{color:#b9b3a3!important}
+html body :is(#authView,#forcePasswordView) .techBrand h1{color:#b9b3a3!important}
+html body :is(#authView,#forcePasswordView) :is(.card,.panel){background:#0d0d0c!important;color:#f5f3ee!important;border:1px solid #4f4424!important}
+html body :is(#authView,#forcePasswordView) :is(input,select,textarea){background:#0d0d0c!important;color:#f5f3ee!important;border:1px solid #8f7a3a!important}
+html body :is(#authView,#forcePasswordView) :is(input,textarea)::placeholder{color:#b9b3a3!important}
+html body :is(#authView,#forcePasswordView) :is(input,select,textarea):focus{outline:2px solid #f2d680!important;border-color:#f2d680!important}
+html body :is(#authView,#forcePasswordView) :is(button,.primary){background:#141414!important;border:1px solid #8f7a3a!important}
+html body :is(#authView,#forcePasswordView) button.mini{background:#171716!important;color:#e6dfca!important;border-color:#4f4424!important}
+html body :is(#authView,#forcePasswordView) :is(h1,h2,h3,b,strong){color:#f5f3ee!important}
+html body :is(#authView,#forcePasswordView) :is(p,small,label,.small){color:#b9b3a3!important}
+html body .visionLaunchWord{color:#f5f3ee!important}
+html body :is(.visionLaunchCompany,.visionLaunchStatus){color:#b9b3a3!important}
+.cos-vision-brand{color:#f5f3ee}
+html body :is(.wl-menu-overlay,.wl-modal-backdrop,dialog)::backdrop{background:rgba(0,0,0,.82)}
+html body :is(.wl-menu-sheet,.wl-tour-tip,.wl-help-simple-card,dialog,[role="dialog"]){background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) :is(.wl-menu-future,.wl-app-menu-icon,.wl-owner-menu-util-icon,.wl-owner-menu-ai-icon){background:#171716!important;color:#f2d680!important;border-color:#4f4424!important}
+html body :is(#wlTechMenuPanel,#wlAppMenuPanel) :is(.wl-next-kicker,.wl-menu-section-label){color:#f2d680!important}
+html body :is(#view-it,#view-svc,#view-service) :is(.wl-it-permission,.wl-it-ops-flow,.wl-it-ops-ticket,.wl-it-ops-history-row,.wl-it-cal-day,.wl-it-ticket-next,.wl-it-ticket-command>div,.wl-it-audit-row,.wl-it-attn,.wl-it-attn-row,.wl-card,.wl-step,.wl-choice,.wl-help-simple-card){background:#171716!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body :is(#view-it,#view-svc,#view-service) :is(.wl-it-command-stat span,.wl-it-readiness-strip span,.wl-it-empty,.wl-it-command-limit,.wl-it-dashboard-item span,.wl-it-clock-date,.wl-it-weather-main span,.wl-it-audit-row em){color:#b9b3a3!important}
+html body :is(#view-it,#view-svc,#view-service) a:not(.wl-service-action-pill){color:#f2d680}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-head,.wl-ticket,.wl-question,.wl-proof,.wl-live-stage,.wl-assigned-inventory,.wl-svc-command-stat,.wl-svc-command-next,.wl-svc-command-section,.wl-svc-job,.wl-svc-command-close-row,.wl-service-quick,.wl-nav,.check,.unit){background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-count,.wl-assigned-inventory-list span,.wl-history summary,.pill){background:#171716!important;color:#e6dfca!important;border-color:#4f4424!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-title,.qtext,.wl-svc-command-stat b,.wl-svc-command-next b){color:#f5f3ee!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-sub,.wl-note,.wl-live-stage>span,.wl-svc-command-stat span,.wl-svc-job p){color:#b9b3a3!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.kicker,.qnum){color:#f2d680!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-progress,.wl-live-track){background:#4f4424!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-progress span,.wl-live-track i){background:#d4af37!important}
+html body #appView :is(#view-it,#view-svc,#view-service) :is(.wl-options button,.wl-service-quick-pill){background:#171716!important;color:#f5f3ee!important;border-color:#6b5a2a!important}
+html body :is(#wlHelpOverlay,.wl-help-coach-toast) :is(.wl-help-sheet,.wl-help-head,.wl-help-home-hero,.wl-help-card,.wl-help-flow-map,.wl-help-status-grid>div,.wl-help-topic-detail,.wl-help-howto,.wl-help-simple-card){background:#0d0d0c!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body :is(#wlHelpOverlay,.wl-help-coach-toast) :is(h1,h2,h3,b,strong,.wl-help-simple-instruction){color:#f5f3ee!important}
+html body :is(#wlHelpOverlay,.wl-help-coach-toast) :is(p,small,label,.small){color:#b9b3a3!important}
+html body :is(#wlHelpOverlay,.wl-help-coach-toast) button{background:#171716!important;color:#f5f3ee!important;border-color:#4f4424!important}
+html body :is(#wlHelpOverlay,.wl-help-coach-toast) :is(button.selected,.wl-next,.wl-help-topic-actions button:first-child){background:#d4af37!important;color:#111111!important;border-color:#d4af37!important}
+/* The first Tech Check sheet (styles.css) paints every typed-in box dark blue and keeps its own blue-grey variables. */
+:root{--tc-bg:#000000;--tc-panel:#0d0d0c;--tc-panel2:#141413;--tc-panel3:#1a1a18;--tc-line:#4f4424;--tc-line2:#6b5a2a;--tc-text:#f5f3ee;--tc-muted:#b9b3a3}
+html body :is(input,select,textarea){background-color:#0d0d0d!important}
+html body select option{background:#0d0d0d!important}
