@@ -1,5 +1,5 @@
 // What the morning route text says. Pure, so it can be tested without a server.
-export type Job = {start: string; allDay?: boolean; tech: string | null; site: string; job: string; stage: string; place: string | null; ticket: string | null; ticketStatus: string; hold: boolean};
+export type Job = {start: string; allDay?: boolean; tech: string | null; site: string; customer?: string | null; job: string; stage: string; place: string | null; ticket: string | null; ticketStatus: string; hold: boolean; check?: boolean};
 export type Tech = {id: string; name: string; phone: string};
 export const MAX_TEXT = 1400;
 const same = (v: string | null) => (v ?? '').toLowerCase().replace(/[^a-z]/g, '');
@@ -9,13 +9,15 @@ const open = (j: Job) => j.stage !== 'done' && j.stage !== 'withdrawn' && !['clo
 export const jobsFor = (jobs: Job[], name: string) => jobs.filter(j => same(j.tech) === same(name) && open(j)).sort((a, b) => a.start.localeCompare(b.start));
 const clock = (iso: string) => new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'}).format(new Date(iso)).replace(/\u202f/g, ' ');
 export const dayWords = (day: string) => new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric'}).format(new Date(day + 'T12:00:00Z'));
-const line = (j: Job) => [j.allDay ? '' : clock(j.start), j.job, j.site, j.place && !j.site.toLowerCase().includes(j.place.toLowerCase()) ? j.place : '', j.ticket ? '#' + j.ticket : ''].filter(Boolean).join(', ');
+/** mHelp sometimes has only the job type where the site name goes. */
+const where = (j: Job) => /^(pick-?up|delivery|service call|unit swap|move units?|job)$/i.test(j.site.trim()) ? j.customer || 'see ticket' : j.site;
+const line = (j: Job) => [j.allDay ? '' : clock(j.start), j.job, where(j), j.place && !where(j).toLowerCase().includes(j.place.toLowerCase()) ? j.place : '', j.ticket ? '#' + j.ticket : ''].filter(Boolean).join(', ');
 /** One tech's day, or null when nothing is booked for them. A HOLD stop is never numbered as part of the route. */
 export function routeText(tech: string, day: string, jobs: Job[]): string | null {
   const mine = jobsFor(jobs, tech); if (!mine.length) return null;
   const go = mine.filter(j => !j.hold), hold = mine.filter(j => j.hold);
   const out = [`COS: Good morning ${tech.split(' ')[0]}. Your route for ${dayWords(day)}:`];
-  if (go.length) go.forEach((j, i) => out.push(`${i + 1}. ${line(j)}`)); else out.push('No stop is cleared to go yet.');
+  if (go.length) go.forEach((j, i) => out.push(`${i + 1}. ${line(j)}${j.check ? ' (check with Victor that access is set before you go)' : ''}`)); else out.push('No stop is cleared to go yet.');
   if (hold.length) { out.push('', 'ON HOLD - do not go until you are told it is a go:'); hold.forEach(j => out.push(`- ${line(j)}`)); }
   out.push('', 'Times are estimates. Open each ticket in mHelp for the address, contact and notes. Finish your truck checks before you leave. Drive safe.');
   const text = keys(out.join('\n'));

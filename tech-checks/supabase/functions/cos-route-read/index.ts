@@ -5,7 +5,7 @@
 import {nativeMhelpTokens} from '../cos-operations-pages/mhelpTokenRuntime.ts';
 import {centralDay, MAX_JOBS, plain, projectJob} from '../cos-mhelp-schedule/index.ts';
 import {projectStatusLabels} from '../cos-mhelp-ticket-census/project.ts';
-import {isHold} from './hold.ts';
+import {isCheck, isHold} from './hold.ts';
 
 const NATIVE = 'https://tughscoxralhofrckvxy.supabase.co';
 const AUTH = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/camera-mhelp-readiness';
@@ -65,7 +65,7 @@ Deno.serve(async req => {
     if (tickets.size) statuses = new Map(projectStatusLabels(await get(prefix + '/ticketstatus')).map((r: {statusId: string; label: string}) => [r.statusId, r.label]));
     for (const a of live) {
       const t = tickets.get(String(a.ticketId ?? '')) ?? null, job = projectJob(a, t, saved, statuses);
-      if (job) jobs.push({...job, hold: isHold(plain(a.subject, 400), plain(t?.subject, 400), plain(t?.summary, 4000))});
+      if (job) jobs.push({...job, hold: isHold(plain(a.subject, 400), plain(t?.subject, 400), plain(t?.summary, 4000)), check: isCheck(plain(a.subject, 400), plain(t?.subject, 400))});
     }
     jobs.sort((x, y) => String(x.start).localeCompare(String(y.start)));
     return reply({ok: true, day: bounds.day, jobs});
