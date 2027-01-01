@@ -1,0 +1,10 @@
+import test from 'node:test'; import assert from 'node:assert/strict';
+import {routeText, ownerNote} from './rules.ts'; import {isHold} from '../cos-route-read/hold.ts';
+const j = (o={}) => ({start:'2027-01-04T16:45:00.000Z',tech:'Josh Mireles',site:'River Walk',job:'Pick-up',stage:'scheduled',place:'San Antonio',ticket:'23147',ticketStatus:'open',hold:false,...o});
+test('stops in time order, plain characters', () => { const t = routeText('Josh Mireles','2027-01-04',[j({start:'2027-01-04T18:30:00.000Z',ticket:'23139',site:'E. Travis \u2013 \u201cA\u201d'}),j()]);
+  assert.match(t,/Good morning Josh\. Your route for Monday, Jan 4:/); assert.ok(t.indexOf('#23147')<t.indexOf('#23139')); assert.match(t,/1\. 10:45 AM, Pick-up, River Walk, San Antonio, #23147/); assert.ok(/^[\x20-\x7e\n]+$/.test(t)); });
+test('a hold is never in the numbered route', () => { const t = routeText('Josh Mireles','2027-01-04',[j({hold:true})]); assert.match(t,/No stop is cleared/); assert.match(t,/do not go[\s\S]*#23147/); assert.ok(!/1\./.test(t)); });
+test('finished, closed and other techs are left out', () => { assert.equal(routeText('Josh Mireles','2027-01-04',[j({stage:'done'}),j({ticketStatus:'closed'}),j({tech:'Alonzo Parker'})]),null); });
+test('too long is refused, not cut', () => { assert.throws(()=>routeText('Josh Mireles','2027-01-04',Array.from({length:40},()=>j({site:'x'.repeat(60)})))); });
+test('hold words', () => { assert.ok(isHold('HOLD - Golf Cars')); assert.ok(isHold('','unit on hold')); assert.ok(!isHold('household threshold')); });
+test('owner note names who was missed', () => { assert.match(ownerNote('2027-01-04',{sent:['Josh'],none:['Alonzo'],failed:[],unassigned:2}),/Nothing booked for: Alonzo\. 2 job/); });
