@@ -4,7 +4,10 @@
 (() => {
 'use strict';
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co';
-const client = window.supabase?.createClient(URL_, 'sb_publishable__URX6fCOr6KVvGsUsGS7wA_a1AmU7Rw');
+// ?viewas=service: the manager trying it as the Service test login he signed in under View as. That sign-in is kept
+// apart from his own (view-as/session.js, key cos-view-as-service); without the word the page uses the person's own.
+const VIEW_AS = new URLSearchParams(location.search).get('viewas') === 'service';
+const client = window.supabase?.createClient(URL_, 'sb_publishable__URX6fCOr6KVvGsUsGS7wA_a1AmU7Rw', VIEW_AS ? {auth: {storageKey: 'cos-view-as-service'}} : undefined);
 const $ = id => document.getElementById(id);
 const el = (name, props = {}, ...kids) => { const n = document.createElement(name); for (const [k, v] of Object.entries(props)) { if (k === 'text') n.textContent = String(v); else if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v); } n.append(...kids.flat().filter(k => k != null && k !== false)); return n; };
 const ICON = { photo: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', item: '<rect x="4" y="6" width="16" height="12" rx="2"/><path d="M8 10h8M8 14h5"/>',
@@ -44,7 +47,7 @@ async function load(first = false) {
     $('gate').hidden = true; $('view').hidden = false;
     draw();
   } catch (e) {
-    if (first || e.status === 401 || e.status === 403) lock(e.status === 401 || e.status === 403 ? 'Sign in to Tech Check first, then open My jobs again.' : 'My jobs could not be read. Check your signal and reload.');
+    if (first || e.status === 401 || e.status === 403) lock(e.status === 401 || e.status === 403 ? (VIEW_AS ? 'The Service test login is not signed in on this device. Open COS, Tech Check, View as, Service, sign the test login in, then open this page again.' : 'Sign in to Tech Check first, then open My jobs again.') : 'My jobs could not be read. Check your signal and reload.');
     else say(e.message, 'bad');
   }
 }
