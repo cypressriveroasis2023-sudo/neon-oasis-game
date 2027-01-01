@@ -2,8 +2,8 @@
    please make it look good and easy to understand"). The answer and what to do sit at the top; every other section
    folds to a single line that already says what is inside, and opens with one tap. */
 export const CARD_CSS = `
-.box.diag{border-color:#2a3d5c;background:linear-gradient(180deg,#132036,var(--s1))}
-.box.diag h3{color:#9cc4ff}
+.box.diag{border-color:#403a29;background:linear-gradient(180deg,#161614,var(--s1))}
+.box.diag h3{color:#eee7d3}
 .box.diag .cause{font-size:20px;margin-bottom:12px}
 .todo{background:var(--s2);border:1px solid var(--line2);border-left:4px solid var(--warn);border-radius:12px;padding:10px 12px;margin:0 0 12px}
 .todo>b{display:block;font-size:12.5px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--warn);margin-bottom:4px}
@@ -20,18 +20,18 @@ details.fold[open]>summary{border-bottom:1px solid var(--line)}
 details.fold>*:not(summary){margin-left:15px;margin-right:15px}
 details.fold>*:not(summary):first-of-type{margin-top:12px}
 details.fold>*:last-child{margin-bottom:14px}
-details.fold>summary:focus-visible{outline:3px solid #60a5fa;outline-offset:-3px;border-radius:var(--rad)}
+details.fold>summary:focus-visible{outline:3px solid #eee7d3;outline-offset:-3px;border-radius:var(--rad)}
 
 .watchful-glance{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 9px;min-width:0;margin-top:3px;padding:6px 8px;border:1px solid var(--line2);border-radius:7px;background:var(--s1);color:var(--tx2);font-size:11px}
 .watchful-glance strong,.watchful-box li b{color:#8ce0b4;font-size:11px}
 .watchful-glance.failing strong,.watchful-box li.failing b{color:#ffa9b0}
 .watchful-glance time,.watchful-box li time{color:var(--tx2);font-size:11px}
 .watchful-glance time{margin-left:auto}
-.watchful-source{color:#85bcff;font-weight:750;font-size:10px;letter-spacing:.025em}
+.watchful-source{color:#eee7d3;font-weight:750;font-size:10px;letter-spacing:.025em}
 .watchful-box{border-color:var(--line2);background:var(--s1)}
 .watchful-box header,.watchful-video,.watchful-box li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 10px}
 .watchful-box header h3{font-size:17px;margin:2px 0 0}
-.watchful-preview{color:#9dc7ff;border:1px solid #579afa57;background:#408ded18;border-radius:99px;font-size:11px;padding:4px 8px}
+.watchful-preview{color:#eee7d3;border:1px solid #eee7d357;background:#eee7d318;border-radius:99px;font-size:11px;padding:4px 8px}
 .watchful-video{margin:10px 0;padding:8px 9px;border:1px solid var(--line2);border-radius:8px;font-size:12px;background:var(--s2)}
 .watchful-video span{color:var(--tx2)}
 .watchful-box h4{font-size:13px;margin:8px 0 5px}

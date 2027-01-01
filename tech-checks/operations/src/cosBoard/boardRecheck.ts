@@ -57,15 +57,15 @@ export const RECHECK_CSS = `
 #cosb #cameraRows .cst.warn{--state:#fbbf24}
 #cosb #cameraRows .recheck{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
 /* Its own class: the camera card's Copy buttons (button.lk) carry a copy icon and a grid place. */
-#cosb #cameraRows .recheck button.rk{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid #405d81;background:#1e324d;color:#d8e9ff;font:inherit;font-size:14.5px;font-weight:650;cursor:pointer}
+#cosb #cameraRows .recheck button.rk{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid #5c533b;background:#21201d;color:#f4f0e3;font:inherit;font-size:14.5px;font-weight:650;cursor:pointer}
 #cosb #cameraRows .recheck button.rk:disabled{opacity:.7;cursor:progress}
 #cosb #cameraRows .recheck .note{flex:1 1 220px;margin:0}
 `;
 
 export const CAMERA_EVIDENCE_CSS = `
-#cosb #cameraEvidence{box-sizing:border-box;display:grid;gap:9px;margin:0 0 12px;padding:13px 15px;border-radius:13px;background:#152234;border:1px solid #705835;border-left:3px solid #f6bc58;overflow-wrap:anywhere;color:#f0f5ff;min-width:0}
+#cosb #cameraEvidence{box-sizing:border-box;display:grid;gap:9px;margin:0 0 12px;padding:13px 15px;border-radius:13px;background:#161614;border:1px solid #705835;border-left:3px solid #f6bc58;overflow-wrap:anywhere;color:#fbf9f4;min-width:0}
 #cosb #cameraEvidence div{display:grid;gap:4px;min-width:0;font-size:14px;line-height:1.4}
 #cosb #cameraEvidence strong,#cosb #cameraEvidence .provider{color:#ffcf7b}
 #cosb #cameraEvidence .direct{color:#9ce5dc}
-#cosb #cameraEvidence small{color:#c2cfe0;line-height:1.45;font-size:13px}
+#cosb #cameraEvidence small{color:#d7d4cb;line-height:1.45;font-size:13px}
 `;

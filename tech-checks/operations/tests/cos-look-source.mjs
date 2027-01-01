@@ -88,6 +88,15 @@ export function beforeCosLookSource(name,source){
    ["import WorkDesk from './WorkDesk';\n",""],
    ["  'Work Desk':'Put jobs on a tech\\u2019s phone, answer help requests and approve PO requests.',\n",""],
    ["        :active==='Work Desk'?<WorkDesk owner={session?.role==='Owner'}/>\n",""],
+   // Home and the COS tray (31 Dec 2026, James: tabs in a tray at the top, the manager view first): two imports and the tray's
+   // one line. Home is drawn on the Fleet line, which the Dec 29 Victron pin above already restores whole.
+   ["import CosTray from './CosTray';\nimport ManagerHome, {FleetBanner} from './ManagerHome';\n",""],
+   ["    {!fleetOnly&&!dailyOnly&&<CosTray active={active} navigate={navigate} tracker={trackerAccess(session)} power={!!session&&fleetVrmReadAllowed(session)} onVision={openVision} onSignOut={()=>openLegacy('logout')} link={authorized?'ok':checking?'wait':'no'} name={session?.name}/>}\n",""],
+   // The tray carries the moving logo for the Owner too, so the side menu's and the top bar's copies are drawn for IT sign-ins only.
+   ["      {(fleetOnly||dailyOnly)&&<div className='company-brand'><AnimatedEye full/></div>}\n","      <div className='company-brand'><AnimatedEye full/></div>\n"],
+   ["        {(fleetOnly||dailyOnly)&&<div className='company-mobile-brand'><AnimatedEye full/></div>}<span className='company-breadcrumb'>","        <div className='company-mobile-brand'><AnimatedEye full/></div><span className='company-breadcrumb'>"],
+   // The tray carries the connection line for the Owner, so the old top bar's copy is drawn for IT sign-ins only.
+   ["        {(fleetOnly||dailyOnly)&&<span className={'company-connection'+(!authorized?' company-connection-pending':'')} role='status'><i aria-hidden='true'/>{authorized?'OPERATIONS CONNECTED':checking?'VERIFYING ACCESS':'ACCESS UNAVAILABLE'}</span>}\n","        <span className={'company-connection'+(!authorized?' company-connection-pending':'')} role='status'><i aria-hidden='true'/>{authorized?'OPERATIONS CONNECTED':checking?'VERIFYING ACCESS':'ACCESS UNAVAILABLE'}</span>\n"],
    // COS Health (31 Dec 2026): one import, one description, one render line.
    ["import CosHealthDesk from './CosHealthDesk';\n",""],
    ["  'COS Health':'Every automatic job on the COS server: what ran on time, what is late, and the errors that came back.',\n",""],

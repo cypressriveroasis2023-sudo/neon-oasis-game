@@ -40,34 +40,35 @@ async function mount(page, denied = false) {
   return { frame, requests };
 }
 
-test('approved shell is dark with exact desktop proportions and a compact mobile bar', async ({page},testInfo)=>{
+test('approved shell is dark, black, and its tray spans the top at every width', async ({page},testInfo)=>{
   const {frame}=await mount(page);
   await expect(frame.getByRole('heading',{name:'Company overview',exact:true})).toBeVisible();
   const facts=await frame.locator('.company-shell').evaluate(shell=>({theme:document.documentElement.dataset.theme,font:getComputedStyle(shell).fontFamily,bg:getComputedStyle(shell).backgroundColor,sidebar:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundColor,sidebarImage:getComputedStyle(shell.querySelector('.operations-sidebar')).backgroundImage,width:shell.querySelector('.operations-sidebar').getBoundingClientRect().width,bar:shell.querySelector('.company-utility-bar').getBoundingClientRect().height,scroll:document.documentElement.scrollWidth,viewport:innerWidth}));
   expect(facts.theme).toBe('dark');expect(facts.font).toContain('Open Sans');expect(facts.bg).toBe('rgb(0, 0, 0)'); // 18 Dec 2026: owner-approved black shell.
   expect(facts.scroll).toBeLessThanOrEqual(facts.viewport+1);
-  if(facts.viewport>700){expect(facts.width).toBe(184);expect(facts.bar).toBe(76);expect(facts.sidebarImage).toMatch(/linear-gradient\(.*rgb\(5, 8, 15\).*rgb\(0, 0, 0\)/);} // 23 Dec 2026: the side menu is black since the COS blue theme (#897); this pin was missed at that merge.
-  else{expect(facts.width).toBe(0);expect(facts.bar).toBe(64);}
+  // 31 Dec 2026: the Owner's menu is the tray across the top at every width, so the side menu and the old top bar take
+  // no room and the page has the whole width under it.
+  expect(facts.width).toBe(0);expect(facts.bar).toBe(0);
+  const tray=await frame.locator('.cos-tray').boundingBox();
+  expect(tray.x).toBe(0);expect(tray.y).toBe(0);expect(tray.width).toBe(facts.viewport);expect(tray.height).toBeLessThanOrEqual(facts.viewport>700?76:124);
+  await expect(frame.locator('.cos-tray')).toHaveCSS('background-color','rgb(0, 0, 0)');
   await expectApprovedAreas(frame);
   await page.screenshot({path:testInfo.outputPath('company-approved-shell.png'),fullPage:true});
 });
-test('Single phone menu traps focus; desktop More is a page and browser Back restores the route',async({page})=>{
+test('All tools traps focus, finds a tool, and Escape puts you back where you were',async({page})=>{
+  // 31 Dec 2026: All tools is the tray's panel, the same on a phone and a desk (it was a drawer on one and a page on the other).
   const {frame,requests}=await mount(page);
   await expectApprovedAreas(frame);
-  const opened=await openApprovedMore(frame),{tools,dialog,mobile}=opened;
-  expect((await auditDarkPresentation(mobile?dialog:tools)).failures).toEqual([]);
-  await expect(tools.locator('details')).toHaveCount(3);
-  await expect(tools.locator('details > summary')).toHaveText(['In use','Older screens','This device']);
-  await expect(tools.getByRole('button',{name:'Load timing'})).toBeVisible();
-  await tools.getByRole('searchbox',{name:'Find a tool',exact:true}).fill('InHand Routers');
+  const opened=await openApprovedMore(frame),{tools,dialog}=opened;
+  expect((await auditDarkPresentation(dialog)).failures).toEqual([]);
+  await expect(tools.getByRole('button',{name:'Load timing',exact:true})).toBeVisible();
+  const input=tools.getByRole('searchbox',{name:'Find a tool',exact:true});
+  await input.fill('InHand Routers');
   await expect(tools.getByRole('button',{name:'InHand Routers',exact:true})).toBeVisible();
   await expect(tools.getByRole('button',{name:'Customers',exact:true})).toHaveCount(0);
-  if(mobile){
-    const close=dialog.getByRole('button',{name:'Close menu'});
-    await close.focus();await close.press('Shift+Tab');
-    await expect(dialog.getByRole('button',{name:'Sign out',exact:true})).toBeFocused();
-    await page.keyboard.press('Tab');await expect(close).toBeFocused();
-  }
+  await input.focus();await input.press('Shift+Tab');
+  await expect(dialog.getByRole('button',{name:'Sign out',exact:true})).toBeFocused();
+  await page.keyboard.press('Tab');await expect(input).toBeFocused();
   await dismissApprovedMore(frame,opened);
   await expect(frame.getByRole('heading',{name:'Company overview',exact:true})).toBeVisible();
   expect(requests.every(request=>request.method==='GET')).toBe(true);

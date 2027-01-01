@@ -30,20 +30,20 @@ function truckSummary(tech: ManagerTech) {
 // One icon and one colour per job, the way the IT and Service homes do it (James, 23 Dec 2026: one look for everyone).
 // The colour lights the tile; it is never a status. A tile that is not named here is a truck or a handoff.
 const looks: Record<string, [CosIconName, string]> = {
-  'Operations board': ['ticket', '#4f9dff'], 'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#7fb0ff'], 'Truck inventory': ['inventory', '#7d8bff'],
-  'Shelf stock': ['inventory', '#2fd3a6'], 'Assign a check': ['ticket', '#4f9dff'], 'Completed': ['signFor', '#2fd3a6'],
+  'Operations board': ['ticket', '#eee7d3'], 'Needs attention': ['warning', '#ff9b50'], 'Trucks & stock': ['truck', '#f2d680'], 'Truck inventory': ['inventory', '#eee7d3'],
+  'Shelf stock': ['inventory', '#2fd3a6'], 'Assign a check': ['ticket', '#eee7d3'], 'Completed': ['signFor', '#2fd3a6'],
   'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
-  'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#7d8bff'],
-  'Stock settings & records': ['inventory', '#7d8bff'], 'Checks & workspaces': ['ticket', '#4f9dff'], 'Team & accounts': ['person', '#b18cff'],
-  'Check schedule': ['ticket', '#4f9dff'], 'Handoffs & returns': ['handOver', '#22c3e6'], 'IT workspace': ['outToTech', '#4f9dff'],
-  'Service workspace': ['truckCheck', '#2fd3a6'], 'Check activity': ['refresh', '#aab3c5'],
-  'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#b18cff'], 'Test trucks': ['truck', '#aab3c5'],
-  'Owner test center': ['flag', '#aab3c5'], 'Truck standards & transfers': ['swaps', '#7fb0ff'], 'SIM drawer': ['link', '#22c3e6'],
-  'Checked equipment': ['inventory', '#7d8bff'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
-  'Text a tech': ['person', '#f3d48a'], 'Handoff history': ['ticket', '#7d8bff'], 'Vendor follow-up': ['upload', '#b18cff'], 'Camera status': ['photo', '#4f9dff'],
+  'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#eee7d3'],
+  'Stock settings & records': ['inventory', '#eee7d3'], 'Checks & workspaces': ['ticket', '#eee7d3'], 'Team & accounts': ['person', '#eee7d3'],
+  'Check schedule': ['ticket', '#eee7d3'], 'Handoffs & returns': ['handOver', '#22c3e6'], 'IT workspace': ['outToTech', '#eee7d3'],
+  'Service workspace': ['truckCheck', '#2fd3a6'], 'Check activity': ['refresh', '#c2bcad'],
+  'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#eee7d3'], 'Test trucks': ['truck', '#c2bcad'],
+  'Owner test center': ['flag', '#c2bcad'], 'Truck standards & transfers': ['swaps', '#f2d680'], 'SIM drawer': ['link', '#22c3e6'],
+  'Checked equipment': ['inventory', '#eee7d3'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
+  'Text a tech': ['person', '#f3d48a'], 'Handoff history': ['ticket', '#eee7d3'], 'Vendor follow-up': ['upload', '#eee7d3'], 'Camera status': ['photo', '#eee7d3'],
 };
 function Tile({label, note, action, kind}: {label: string; note?: string; action: () => void; kind?: 'truck' | 'handoff'}) {
-  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#7fb0ff']);
+  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#f2d680']);
   return <button type="button" className="manager-phone-tile" style={{'--tone': tone} as CSSProperties} onClick={action}><CosIcon name={icon}/><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
 }
 export default function ManagerPhone({openDetail}: {openDetail: (section: string) => void}) {
@@ -124,7 +124,7 @@ export default function ManagerPhone({openDetail}: {openDetail: (section: string
       {tile('Trucks & stock', () => setMenu('trucks'), techs ? techs.filter(t => t.ready).length + ' of ' + techs.length + ' ready' : undefined)}
       {tile('Assign a check', legacy('assign'))}
       {tile('Completed', () => setMenu('completed'))}
-      <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#aab3c5'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
+      <button type="button" className="manager-phone-back manager-phone-more" style={{'--tone': '#c2bcad'} as CSSProperties} onClick={() => setMenu('tools')}><CosIcon name="whereIs"/><span>More manager tools</span></button>
       <ViewAsSwitch/>
     </>}
     {menu === 'ops' && <div className="manager-ops" role="region" aria-label="Operations board">

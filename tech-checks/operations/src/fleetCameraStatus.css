@@ -13,7 +13,7 @@
 .cos-camera-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
 .cos-camera-counts span{display:flex;flex-direction:column;gap:2px;padding:8px;border:1px solid rgba(128,128,128,.28);border-radius:10px}
 .cos-camera-counts b{font-size:1.4rem;margin:0}
-.cos-in-shop{color:#64748b;background:#fff;border-radius:4px;padding:0 4px;font-weight:700}
+.cos-in-shop{color:#726749;background:#fff;border-radius:4px;padding:0 4px;font-weight:700}
 .cos-camera-status>header h2{margin:0;font-size:1.25rem}
 .cos-camera-status>header p{margin:4px 0 0;font-size:.8rem;opacity:.75;max-width:46ch}
 .cos-camera-status-read{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
@@ -93,8 +93,8 @@
 .cos-camera-status-map-key small{opacity:.8}
 .cos-camera-status-address{opacity:.85}
 @media (max-width:640px){.cos-camera-status-map-canvas{height:260px}}
-.cos-camera-status-source{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:999px;border:1px solid #3a475a;background:#1a2330;color:#c9d3e2;font-size:11px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
-.cos-camera-family-avigilon{border-color:#5a4a8a;color:#d8ccff}
+.cos-camera-status-source{display:inline-block;margin-right:8px;padding:1px 7px;border-radius:999px;border:1px solid #46402d;background:#171614;color:#dbd8d0;font-size:11px;font-weight:600;letter-spacing:.02em;vertical-align:1px}
+.cos-camera-family-avigilon{border-color:#655b40;color:#f1ebda}
 .cos-camera-family-recon{border-color:#3f6f5a;color:#c4ecd9}
 .cos-camera-status-victron a{color:inherit;text-decoration:underline}
 .cos-camera-status-map-key .cos-camera-status-key-saved{background:transparent;border:2.5px dashed #8a8f98}
@@ -107,7 +107,7 @@
 .cos-camera-status-clear-filter{background:none;border:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit;padding:0}
 .cos-camera-status-panel-heading{margin:0 0 10px;font-size:16px}
 .cos-camera-status-cameras{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:6px}
-.cos-camera-status-camera{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid #28344a;border-radius:8px;background:#121a26}
+.cos-camera-status-camera{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid #363123;border-radius:8px;background:#11110f}
 .cos-camera-status-camera>span{font-weight:600}
 .cos-camera-status-camera>small{opacity:.85}
 .cos-camera-status-camera>button{margin-left:auto;min-height:36px}

@@ -1,11 +1,11 @@
 #root .operations-shell :is(.manager-phone, .cos-board-host) {
-  --manager-card: #1d2a3b;
-  --manager-active: #26364a;
-  --manager-edge: #4b5b70;
-  --manager-title: #f4f7fb;
-  --manager-status: #c9d6e6;
-  --manager-accent: #c9d6e6;
-  --manager-focus: #92caff;
+  --manager-card: #1b1a18;
+  --manager-active: #22211f;
+  --manager-edge: #595039;
+  --manager-title: #f9f8f6;
+  --manager-status: #dddad2;
+  --manager-accent: #dddad2;
+  --manager-focus: #eee7d3;
 }
 #root .operations-shell .manager-phone {
   display: grid;
@@ -15,13 +15,13 @@
   padding: .5rem .25rem 1rem;
 }
 html[data-theme='light'] #root .operations-shell :is(.manager-phone, .cos-board-host) {
-  --manager-card: #f8fafc;
-  --manager-active: #e8eff6;
-  --manager-edge: #96a5b5;
-  --manager-title: #14283f;
-  --manager-status: #364e68;
+  --manager-card: #fbfaf9;
+  --manager-active: #f1f0ed;
+  --manager-edge: #b2ab99;
+  --manager-title: #191817;
+  --manager-status: #4b4430;
   --manager-accent: #674a16;
-  --manager-focus: #005993;
+  --manager-focus: #7b6118;
 }
 #root .operations-shell .manager-phone h2 {
   margin: .25rem 0 .6rem;

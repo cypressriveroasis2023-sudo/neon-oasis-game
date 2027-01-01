@@ -195,7 +195,8 @@ test.describe('touch iPhone Fleet presentation',()=>{
   expect(Math.abs(geometry.firstY-geometry.secondY)).toBeLessThan(1);
   expect(geometry.overflow).toBeLessThanOrEqual(1);
   for(const target of geometry.targets){expect(target.width).toBeGreaterThanOrEqual(44);expect(target.height).toBeGreaterThanOrEqual(44);}
-  if(width>700){await app.getByRole('button',{name:'More',exact:true}).click();await expect(app.locator('.operations-sidebar-open')).toBeVisible();await app.getByRole('button',{name:/Close menu/}).click();}
+  // 31 Dec 2026: the Owner's menu is the tray across the top; All tools is what More was.
+  if(width>700){const tools=app.getByRole('dialog',{name:'All tools',exact:true});await app.getByRole('button',{name:'All tools',exact:true}).click();await expect(tools).toBeVisible();await tools.getByRole('button',{name:/^Close/}).click();await expect(tools).toHaveCount(0);}
   await page.screenshot({path:info.outputPath('iphone-'+label.replace(' ','-')+'-fleet.png'),fullPage:true});
   await app.locator('.cos-fleet-unit-row').filter({hasText:'Helios 1'}).click();
   const detail=app.getByRole('dialog',{name:'Helios 1 unit intelligence'});
@@ -263,7 +264,8 @@ test('short desktop viewport preserves sidebar and desktop Fleet map columns',as
    mapX:map.x,listX:list.x,overflow:document.documentElement.scrollWidth-innerWidth};
  });
  expect(geometry.pointer).toBe(false);
- expect(geometry.sidebar).not.toBe('none');
+ // 31 Dec 2026: the Owner's menu is the tray across the top, so the side menu stands down and the board has the full width.
+ expect(geometry.sidebar).toEqual('none');await expect(app.getByRole('navigation',{name:'COS tray',exact:true})).toBeVisible();
  expect(geometry.layout).toBe('grid');
  expect(geometry.listX).toBeLessThan(geometry.mapX);
  expect(geometry.overflow).toBeLessThanOrEqual(1);

@@ -35,20 +35,19 @@ for(const it of [false,true])test(`${it?'IT':'Owner'} explicit menu and repeated
    await app.getByRole('button',{name:'More',exact:true}).first().dispatchEvent('click');
    await expect(menu).toBeVisible();await menu.getByRole('button',{name,exact:true}).dispatchEvent('click');
   }else{
-   const mobile=app.getByRole('navigation',{name:'Mobile Operations navigation',exact:true});
-   const nav=await mobile.isVisible()?mobile:app.getByRole('navigation',{name:'COS Operations',exact:true});
+   // 31 Dec 2026: the Owner's menu is the tray across the top at every width; All tools is what More was.
+   const nav=app.getByRole('navigation',{name:'COS tray',exact:true});
    if(name==='Fleet Dashboard')await nav.getByRole('button',{name:'Fleet',exact:true}).dispatchEvent('click');
    else{
-    await nav.getByRole('button',{name:'More',exact:true}).dispatchEvent('click');
-    const container=await mobile.isVisible()?menu:app.locator('main');
-    const directory=container.getByRole('region',{name:'Operations workspaces',exact:true});
+    await app.getByRole('button',{name:'All tools',exact:true}).dispatchEvent('click');
+    const directory=app.getByRole('dialog',{name:'All tools',exact:true});
     await expect(directory).toBeVisible();
     // Existing callback-only test: native source modal prevents real pointer interaction.
     const target=directory.getByRole('button',{name,exact:true,includeHidden:true});
     await expect(target).toHaveCount(1);await target.dispatchEvent('click');
    }
   }
-  await expect(menu).toHaveCount(0);await expect(app.getByRole('dialog',{name:'Ranger 901 source equipment details'})).toHaveCount(0);
+  await expect(menu).toHaveCount(0);await expect(app.getByRole('dialog',{name:'All tools',exact:true})).toHaveCount(0);await expect(app.getByRole('dialog',{name:'Ranger 901 source equipment details'})).toHaveCount(0);
  };
  for(let repeat=0;repeat<2;repeat++){
   await open();await enter('Camera Health');await expect(app.locator('.cos-equipment-grid')).toBeVisible();

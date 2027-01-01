@@ -157,18 +157,18 @@ export function troubleNote(unit: string, known: string[], walk: TroubleWalk, st
 
 /* Troubleshoot's own look, in the board's colors. Answers are big enough to hit with a thumb. */
 export const TROUBLE_CSS = `
-.tsr{border-top:1px solid var(--line,#2a3340);padding:10px 0}.tsr:first-of-type{border-top:0}.tsr.open b{color:var(--warn,#fbbf24)}.tsr.done b{color:var(--ok,#34d399)}.tsr input{width:100%;margin:6px 0}
+.tsr{border-top:1px solid var(--line,#201f1d);padding:10px 0}.tsr:first-of-type{border-top:0}.tsr.open b{color:var(--warn,#fbbf24)}.tsr.done b{color:var(--ok,#34d399)}.tsr input{width:100%;margin:6px 0}
 .mhead{margin:16px 2px 6px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#9aa4b2)}
 .box.trb{border:2px solid var(--warn);background:linear-gradient(180deg,rgba(251,191,36,.10),rgba(251,191,36,0) 120px),var(--s1)}
 .box.trb>h3,.box.chkb>h3{font-size:15px;letter-spacing:.02em;color:var(--warn)}
-.box.chkb{border:2px solid var(--shop);background:linear-gradient(180deg,rgba(96,165,250,.10),rgba(96,165,250,0) 120px),var(--s1)}
+.box.chkb{border:2px solid var(--shop);background:linear-gradient(180deg,rgba(238,231,211,.10),rgba(238,231,211,0) 120px),var(--s1)}
 .box.chkb>h3{color:var(--shop)}
 .tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 12px}
 .tool{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:0;border-radius:14px;padding:14px 16px;min-height:64px;cursor:pointer;font-family:var(--body)}
 .tool b{font-family:var(--display);font-weight:800;font-size:18px;line-height:1.15}
 .tool span{font-size:13px;font-weight:600;opacity:.85}
 .tool.t-tr{background:var(--warn);color:#1a1300}
-.tool.t-ck{background:var(--shop);color:#04111f}
+.tool.t-ck{background:var(--shop);color:#0b0a0a}
 .tool:disabled{opacity:.6;cursor:default}
 .tool:focus-visible{outline:3px solid var(--tx);outline-offset:2px}
 .trknown{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:4px}

@@ -153,7 +153,7 @@ function present() {
     const mapParams = new URLSearchParams(window.location.search);
     const fieldUnit = mapParams.get('fieldUnit');
     const sdReport=mapParams.get('sdReport'), sdLaunch=mapParams.get('fleetDashboard')==='1' && /^(latest|\d{4}-\d{2}-\d{2})$/.test(sdReport||'');
-    const fieldRoute = mapParams.get('fleetDashboard')==='1'&&!fieldUnit?'#fleet-dashboard':mapParams.get('cameraView')==='1'?'#camera-health':fieldUnit && fieldUnit.length <= 120 && !/[\u0000-\u001f]/.test(fieldUnit) ? '#fleet-dashboard?unitLabel=' + encodeURIComponent(fieldUnit) : '#fleet-dashboard';
+    const fieldRoute = mapParams.get('fleetDashboard')==='1'&&!fieldUnit?'#fleet-dashboard':mapParams.get('cameraView')==='1'?'#camera-health':fieldUnit && fieldUnit.length <= 120 && !/[\u0000-\u001f]/.test(fieldUnit) ? '#fleet-dashboard?unitLabel=' + encodeURIComponent(fieldUnit) : '#home'; // Home, the manager view, is the Owner's first screen (James, 31 Dec 2026). A link that asks for Fleet, a unit or the cameras still opens there.
     const tvLaunch = mapParams.get('tvBoard') === '1';
     const tvParams = new URLSearchParams();
     if(tvLaunch){tvParams.set('tvBoard','1');if(mapParams.get('tvScope')==='week')tvParams.set('tvScope','week');if(['it','service'].includes(mapParams.get('tvDepartment')))tvParams.set('tvDepartment',mapParams.get('tvDepartment'));}

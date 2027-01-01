@@ -2,16 +2,16 @@
    rows with their buttons. Phone: one column, buttons under each row. Desk (900px+): buttons beside the row. */
 .sid-top{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .sid-facts{margin:0}
-.sid-price{background:var(--cos-card,#10131a);border:1px solid var(--or-edge);border-radius:var(--cos-radius,16px);padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.sid-price{background:var(--cos-card,#0d0c0c);border:1px solid var(--or-edge);border-radius:var(--cos-radius,16px);padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .sid-price label{font-size:16px;font-weight:600;color:var(--or-ink)}
-.sid-price>div{display:flex;align-items:center;gap:8px;background:#090b10;border:1px solid var(--or-edge);border-radius:12px;padding:0 12px;max-width:220px}
+.sid-price>div{display:flex;align-items:center;gap:8px;background:#080707;border:1px solid var(--or-edge);border-radius:12px;padding:0 12px;max-width:220px}
 .sid-price>div:focus-within{outline:2px solid var(--or-lux);outline-offset:1px}
 .sid-price>div>span{color:var(--or-mute);font-size:18px;font-weight:600}
 .sid-price input{font:inherit;font-size:20px;font-weight:600;color:var(--or-ink);background:transparent;border:0;outline:0;min-height:48px;width:100%;min-width:0;padding:0}
 .sid-price input::placeholder{color:#8b95a6;opacity:1}
 .sid-price p{margin:0;font-size:14px;line-height:1.45;color:var(--or-mute)}
 .sid-price p b{color:var(--or-ink);font-weight:700}
-.sid-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#090b10;border:1px solid var(--or-edge);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
+.sid-n{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#080707;border:1px solid var(--or-edge);font-size:14px;font-weight:700;text-align:center;vertical-align:2px}
 .sid-group[data-tone=bad] .sid-n{color:var(--or-bad);border-color:rgba(255,90,71,.45)}
 .sid-group[data-tone=warn]{border-top-color:#f0b440}
 .sid-group[data-tone=info]{border-top-color:var(--or-edge)}
@@ -29,7 +29,7 @@
 .sid-acts button,.sid-more,.sid-copy{min-height:46px;border-radius:12px;padding:0 18px;font-weight:600;font-size:15px}
 .sid-acts button{flex:1 1 130px}
 .sid-acts button:disabled{opacity:.55;cursor:default}
-.sid-open{background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f));color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(140,180,255,.5)}
+.sid-open{background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37;color:var(--cos-gold-button-ink,#fff);border:1px solid rgba(238,231,211,.5)}
 .sid-more{align-self:flex-start;margin-top:4px}
 .sid-how{border-top-color:var(--or-edge)}
 .sid-how ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--or-mute);font-size:14px;line-height:1.45}
@@ -41,5 +41,5 @@
   .sid-acts button{flex:0 0 auto}
 }
 /* COS look (dark blue, red and white): Open unit is the blue COS button; red is never a filled button. */
-html:not([data-theme='light']) #root#root .operations-shell .ord .sid-open:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#4d86e8,#2a5fc4 55%,#173f8f))!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(140,180,255,.5)!important}
+html:not([data-theme='light']) #root#root .operations-shell .ord .sid-open:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#fff)!important;border:1px solid rgba(238,231,211,.5)!important}
 html:not([data-theme='light']) #root#root .operations-shell .ord .sid-price input{border:0!important;box-shadow:none!important;outline:0!important;background:transparent!important;border-radius:0!important}
