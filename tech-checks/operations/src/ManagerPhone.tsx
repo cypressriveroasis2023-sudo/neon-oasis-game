@@ -35,15 +35,15 @@ const looks: Record<string, [CosIconName, string]> = {
   'Truck and field conflicts': ['flag', '#ff9b50'], 'Other checks needing attention': ['warning', '#f3d48a'],
   'Completed checks': ['signFor', '#2fd3a6'], 'Received handoffs': ['checkIn', '#2fd3a6'], 'Check history': ['ticket', '#eee7d3'],
   'Stock settings & records': ['inventory', '#eee7d3'], 'Checks & workspaces': ['ticket', '#eee7d3'], 'Team & accounts': ['person', '#eee7d3'],
-  'Check schedule': ['ticket', '#eee7d3'], 'Handoffs & returns': ['handOver', '#22c3e6'], 'IT workspace': ['outToTech', '#eee7d3'],
+  'Check schedule': ['ticket', '#eee7d3'], 'Handoffs & returns': ['handOver', '#e8c25a'], 'IT workspace': ['outToTech', '#eee7d3'],
   'Service workspace': ['truckCheck', '#2fd3a6'], 'Check activity': ['refresh', '#c2bcad'],
   'Truck & team readiness': ['truckCheck', '#2fd3a6'], 'Technician accounts': ['person', '#eee7d3'], 'Test trucks': ['truck', '#c2bcad'],
-  'Owner test center': ['flag', '#c2bcad'], 'Truck standards & transfers': ['swaps', '#f2d680'], 'SIM drawer': ['link', '#22c3e6'],
-  'Checked equipment': ['inventory', '#eee7d3'], 'Handoffs & follow-up': ['handOver', '#22c3e6'], 'Handoff checks': ['signFor', '#2fd3a6'],
+  'Owner test center': ['flag', '#c2bcad'], 'Truck standards & transfers': ['swaps', '#f2d680'], 'SIM drawer': ['link', '#e8c25a'],
+  'Checked equipment': ['inventory', '#eee7d3'], 'Handoffs & follow-up': ['handOver', '#e8c25a'], 'Handoff checks': ['signFor', '#2fd3a6'],
   'Text a tech': ['person', '#f3d48a'], 'Handoff history': ['ticket', '#eee7d3'], 'Vendor follow-up': ['upload', '#eee7d3'], 'Camera status': ['photo', '#eee7d3'],
 };
 function Tile({label, note, action, kind}: {label: string; note?: string; action: () => void; kind?: 'truck' | 'handoff'}) {
-  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#22c3e6'] : ['truck', '#f2d680']);
+  const [icon, tone] = looks[label] ?? (kind === 'handoff' ? ['handOver', '#e8c25a'] : ['truck', '#f2d680']);
   return <button type="button" className="manager-phone-tile" style={{'--tone': tone} as CSSProperties} onClick={action}><CosIcon name={icon}/><span><b>{label}</b>{note && <small>{note}</small>}</span><span aria-hidden="true">›</span></button>;
 }
 export default function ManagerPhone({openDetail}: {openDetail: (section: string) => void}) {

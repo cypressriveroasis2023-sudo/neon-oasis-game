@@ -2,7 +2,10 @@
 -- they need to do, what they need to send back and take in and things they haven't done to close jobs out ... what
 -- they can ask for on the ticket, like a po option and other things"; "A yes DO IT").
 -- Project: Tech Check (goqrnolcvqnirjmzaeyk).
--- STATUS: NOT APPLIED. It waits for James's go after he has seen the real screens.
+-- STATUS: APPLIED 1 Jan 2027 ~19:30 UTC (1:30 PM CT) as migration cos_my_day_v1, on James's "Put it live when you are
+-- done" (12:26 PM CT). Checked after: RLS on, 0 policies, anon and signed-in users can neither read the table nor run
+-- the function, the service key can; 0 asks; the function answers for the test login; sweep watchdog ok.
+-- Then cos-field-jobs v2 (a loader pinned to a3de62e, record tech-checks/docs/cos-field-jobs-v2-entry/index.ts).
 --
 -- What it adds: one table and one read-only function. Nothing existing is changed: no cron job, no audit action, no
 -- trigger, no existing function. Both are for the service key only (the cos-field-jobs function).

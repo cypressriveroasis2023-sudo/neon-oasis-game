@@ -45,7 +45,7 @@ export const BOLD_ICONS: Record<string, string> = {
 /* One colour and one icon per section, by the title the card already uses. */
 const TONES: Array<[RegExp, string, string]> = [
   [/^Cameras/, '#eee7d3', 'cam'],
-  [/^Router/, '#22c3e6', 'router'],
+  [/^Router/, '#e8c25a', 'router'],
   [/^Power/, '#ffc94d', 'power'],
   [/^Where it is/, '#eee7d3', 'pin'],
   [/^(Open in other apps|Other apps|VCC|Star4Live)/, '#eee7d3', 'apps'],
@@ -53,19 +53,19 @@ const TONES: Array<[RegExp, string, string]> = [
   [/^Email a vendor/, '#2fd3a6', 'mail'],
   [/^Details/, '#b7b0a0', 'details'],
   [/^Set by hand/, '#f2d680', 'hist'],
-  [/^Web ports/, '#56cbd8', 'network'],
+  [/^Web ports/, '#e8c25a', 'network'],
   [/^Camera settings/, '#eee7d3', 'sliders'],
   [/^Match Watchful/, '#f1ba68', 'check'],
   [/^Firmware/, '#eee7d3', 'chip'],
   [/^Offline clips/, '#ff7a3d', 'clip'],
   [/^Camera Desk/, '#f2c14e', 'desk'],
-  [/^Holiday schedule/, '#c084fc', 'holiday'],
+  [/^Holiday schedule/, '#f2d680', 'holiday'],
   [/^(Schedule|Watchful)/, '#eee7d3', 'cal'],
   [/^Before it went offline/, '#ff7a3d', 'hist'],
   /* box headers across the board's tabs (James, 11 Dec 2026: "make it all look the same") */
   [/^(Truck inspections|Tech check)/, '#2fd3a6', 'check'],
   [/^(What is on each truck|Truck standard|Truck inventory|Shelf stock|Units)/, '#f2d680', 'shop'],
-  [/^SIM/, '#22c3e6', 'chip'],
+  [/^SIM/, '#e8c25a', 'chip'],
   [/^What's going on/, '#ff7a80', 'alert'],
   [/^(Sent to IT|Waiting on vendor)/, '#2fd3a6', 'mail'],
   [/^(Punch list|Fixed in the last|New since|Still down|Morning list)/, '#ff8fb0', 'punch'],
@@ -130,7 +130,7 @@ const TILE = (size: number, radius: number) => `content:"";flex:none;display:inl
   box-shadow:0 5px 14px -4px color-mix(in srgb,var(--tone) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.45);-webkit-mask:none;mask:none;opacity:1`;
 const TABS: Array<[string, string, string]> = [
   ['tabBoard', 'board', '#f2d680'], ['tabSites', 'pin', '#34d399'], ['tabMap', 'map', '#eee7d3'], ['tabCams', 'cam', '#eee7d3'], ['tabDown', 'bell', '#ff9b50'],
-  ['tabWall', 'wall', '#22c3e6'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#eee7d3'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#b7b0a0'],
+  ['tabWall', 'wall', '#e8c25a'], ['tabSd', 'sd', '#f2c14e'], ['tabSched', 'cal', '#eee7d3'], ['tabTech', 'check', '#2fd3a6'], ['tabManager', 'person', '#b7b0a0'],
   ['tabPunch', 'punch', '#ff8fb0'], ['tabActivity', 'hist', '#eee7d3'],
   // 13 Dec 2026 (James's screenshot: the Footage tab had an empty icon tile)
   ['tabShelf', 'shop', '#f2d680'], ['tabInvestigations', 'search', '#58dbc0'], ['tabFoot', 'desk', '#f2c14e'], ['tabMotion', 'eye', '#ff8a5c'],
@@ -142,7 +142,7 @@ const ICONS_FOR: Array<[string, string, string]> = [
   ['#kpi .field-total', 'pin', '#f2d680'], ['#shoprow .mini:nth-child(1)', 'shop', '#eee7d3'], ['#shoprow .mini:nth-child(2)', 'ok', '#34d399'], ['#shoprow .mini:nth-child(3)', 'details', '#b7b0a0'],
   ['#tvTiles .tile.t-up', 'ok', 'var(--c)'], ['#tvTiles .tile.t-down', 'alert', 'var(--c)'], ['#tvTiles .tile.t-unknown', 'search', 'var(--c)'], ['#tvTiles .tile.t-issues', 'cam', 'var(--c)'],
   ['#count', 'board', '#f2d680'], ['#camCount', 'cam', '#eee7d3'], ['#punchCount', 'punch', '#ff8fb0'], ['#actNote', 'hist', '#eee7d3'], ['#actCount', 'hist', '#eee7d3'],
-  ['.dnhead .dnh', 'bell', '#ff9b50'], ['details.dnfold>summary', 'hist', '#eee7d3'], ['.wtop h2', 'wall', '#22c3e6'], ['#mapNote .mapkey>summary', 'map', '#eee7d3'],
+  ['.dnhead .dnh', 'bell', '#ff9b50'], ['details.dnfold>summary', 'hist', '#eee7d3'], ['.wtop h2', 'wall', '#e8c25a'], ['#mapNote .mapkey>summary', 'map', '#eee7d3'],
 ];
 const ICON_CSS = ICONS_FOR.map(([sel, icon, c]) => `#cosb ${sel}{--tone:${c};--icu:${ICON_URL(icon)}}`).join('\n');
 
