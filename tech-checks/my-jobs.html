@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>My jobs · Cameras Onsite</title><link rel="icon" href="./techcheck-eye-favicon-32.png">
+<!-- My jobs (James Martin, 1 Jan 2027: "I would love the techs to use cos instead of MHelp"; "telling them what this is
+     and what they need to do is critical. I need this to be the step by step"; "I need all equipment documented").
+     A Service tech's own page, on their Tech Check sign-in: what the job is, then one step on the screen at a time.
+     Every step saves as it is done, through Tech Check's cos-field-jobs function. Photos are made smaller on the phone
+     and go to Google Drive; nothing is kept in the browser. First version: pick-ups, for a tech James has switched on. -->
+<style>
+  :root{--bg:#000;--card:#111110;--edge:rgba(212,175,55,.34);--soft:rgba(212,175,55,.16);--ink:#f6f3ea;--mute:#a59f8c;--gold:#f2d680;--gold2:#d4af37;--red:#e3262d;--ok:#3ad08f;--warn:#f0b440;color-scheme:dark}
+  *{box-sizing:border-box}
+  html,body{background:#000}
+  body{margin:0;color:var(--ink);font:17px/1.45 "Open Sans",Arial,Helvetica,sans-serif;-webkit-text-size-adjust:100%;overscroll-behavior:none}
+  button,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .top{position:sticky;top:0;z-index:5;background:#000;padding:calc(10px + env(safe-area-inset-top)) 16px 12px;border-bottom:2px solid #5a0d10;box-shadow:0 14px 26px -18px var(--red)}
+  .brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .brand img{height:44px;width:auto;display:block}
+  .who{min-width:46px;height:46px;padding:0 10px;border:2px solid var(--gold2);border-radius:12px;display:grid;place-items:center;font-weight:800;color:var(--gold)}
+  .crumbs{display:flex;gap:8px;margin-top:10px;overflow:hidden}
+  .crumbs button,.crumbs a,.crumbs span{min-height:46px;display:inline-flex;align-items:center;padding:0 14px;border-radius:14px;border:1px solid #2b2a27;background:#121211;color:#d9d4c4;font-weight:600;text-decoration:none;white-space:nowrap}
+  .crumbs .here{border:2px solid var(--gold2);color:#fff;font-weight:800;overflow:hidden;text-overflow:ellipsis}
+  main{max-width:620px;margin:0 auto;padding:18px 16px calc(40px + env(safe-area-inset-bottom))}
+  h1{font-size:28px;line-height:1.15;margin:6px 0 14px;font-weight:800}
+  h2{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin:22px 0 8px;font-weight:800}
+  p{margin:0 0 10px}
+  .mute{color:var(--mute)}
+  .gate,.box{background:var(--card);border:1px solid #2b2a27;border-radius:18px;padding:16px;margin:0 0 12px}
+  .box b{color:#fff}
+  .box small{display:block;color:var(--mute);font-size:15px;margin-top:4px}
+  .note{border-radius:14px;padding:12px 14px;margin:0 0 12px;border:1px solid var(--edge);background:#15130c}
+  .note.bad{border-color:rgba(227,38,45,.7);background:rgba(227,38,45,.14)}
+  .note.good{border-color:rgba(58,208,143,.5);background:rgba(58,208,143,.1)}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .pill{display:inline-block;padding:4px 12px;border-radius:999px;border:2px solid var(--gold2);color:var(--gold);font-size:12px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+  .pill.ok{border-color:var(--ok);color:var(--ok)} .pill.bad{border-color:var(--red);color:#ff8d8d} .pill.quiet{border-color:#4a4840;color:#c8c2b0}
+  .tick{font-size:12px;letter-spacing:.16em;color:var(--mute);font-weight:700;text-transform:uppercase}
+  .job{display:block;width:100%;text-align:left;background:var(--card);border:1px solid #2b2a27;border-left:6px solid var(--gold2);border-radius:18px;padding:16px;margin:0 0 12px}
+  .job.back{border-left-color:var(--red)} .job.sent{border-left-color:var(--ok)}
+  .job h3{margin:8px 0 2px;font-size:22px;line-height:1.2}
+  .other{padding:12px 14px;border:1px dashed #3a382f;border-radius:14px;margin:0 0 8px;color:#c8c2b0;font-size:15px}
+  .gold{width:100%;min-height:64px;border:0;border-radius:18px;font-weight:800;font-size:21px;color:#1a1408;background:linear-gradient(180deg,#f6dc84,#e2b544 55%,#c9962a) #d4af37;margin-top:14px}
+  .plain{width:100%;min-height:56px;border-radius:18px;border:1px solid var(--edge);background:#0d0d0c;font-weight:800;font-size:17px;margin-top:10px;color:#fff}
+  .gold:disabled,.plain:disabled{opacity:.5}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .pick{min-height:58px;border-radius:14px;border:1px solid #3a382f;background:#121211;font-weight:800;font-size:16px;color:#fff;padding:6px}
+  .pick[aria-pressed=true]{border:2px solid var(--gold2);color:var(--gold);box-shadow:0 0 18px -6px var(--gold2)}
+  .nums{display:flex;flex-direction:column;gap:12px;margin:0;padding:0;list-style:none}
+  .nums li{display:flex;gap:12px;align-items:flex-start;font-size:19px;line-height:1.35}
+  .nums i{flex:none;width:34px;height:34px;border-radius:50%;border:2px solid var(--gold2);color:var(--gold);display:grid;place-items:center;font:800 15px/1 Arial,sans-serif;font-style:normal;margin-top:1px}
+  .dots{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+  .dots i{width:38px;height:38px;border-radius:50%;border:2px solid #4a4840;color:#8f897a;display:grid;place-items:center;font:800 15px/1 Arial,sans-serif;font-style:normal}
+  .dots i.now{background:var(--gold2);border-color:var(--gold);color:#1a1408;box-shadow:0 0 18px -2px var(--gold2)}
+  .dots i.done{border-color:var(--ok);color:var(--ok)} .dots i.skipped{border-color:var(--red);color:#ff8d8d}
+  .stepno{text-align:center;color:var(--gold);font-size:13px;font-weight:800;letter-spacing:.24em;margin:0 0 14px}
+  .icon{width:118px;height:118px;margin:0 auto 16px;border-radius:26px;border:2px solid var(--gold2);background:radial-gradient(circle at 50% 40%,#3a2f0c,#0d0b04);display:grid;place-items:center;box-shadow:0 0 40px -12px var(--gold2)}
+  .icon svg{width:56px;height:56px;stroke:var(--gold);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .title{text-align:center;font-size:30px;line-height:1.15;font-weight:800;margin:0 0 16px}
+  label{display:block;font-weight:800;margin:16px 0 6px}
+  textarea,input[type=text],input[type=number]{width:100%;background:#0b0b0a;border:1px solid #3a382f;border-radius:14px;padding:13px;font-size:18px}
+  textarea{min-height:104px;resize:vertical}
+  .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 0}
+  .shot{position:relative;aspect-ratio:4/3;border-radius:12px;border:1px solid var(--edge);background:#15130c center/cover no-repeat;display:grid;place-items:center;color:var(--ok);font-size:13px;font-weight:700;overflow:hidden}
+  .shot button{position:absolute;top:4px;right:4px;width:32px;height:32px;border-radius:50%;border:1px solid #000;background:rgba(0,0,0,.72);color:#fff;font-weight:800;line-height:1}
+  .count{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #24231f}
+  .count b{font-size:18px}
+  .count div{display:flex;align-items:center;gap:8px}
+  .count button{width:52px;height:52px;border-radius:14px;border:1px solid #3a382f;background:#121211;font-size:26px;font-weight:800;color:#fff}
+  .count output{min-width:46px;text-align:center;font-size:26px;font-weight:800;color:var(--gold)}
+  .count output.unset{color:#6d6859}
+  .steps{list-style:none;margin:0;padding:0}
+  .steps li{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 2px;border-bottom:1px solid #24231f}
+  .steps button{all:unset;display:flex;gap:12px;align-items:center;width:100%;cursor:pointer}
+  .steps i{flex:none;width:30px;height:30px;border-radius:50%;border:2px solid #4a4840;display:grid;place-items:center;font:800 14px/1 Arial,sans-serif;font-style:normal;color:#8f897a}
+  .steps .done i{border-color:var(--ok);color:var(--ok)} .steps .skipped i{border-color:var(--red);color:#ff8d8d}
+  .steps span{flex:1} .steps em{font-style:normal;color:var(--mute);font-size:14px}
+  .steps .skipped span{color:#ff8d8d}
+  .bigok{width:150px;height:150px;margin:18px auto 14px;border-radius:50%;border:4px solid var(--ok);display:grid;place-items:center;color:var(--ok);font-size:70px;box-shadow:0 0 44px -10px var(--ok)}
+  .sums{margin:0} .sums div{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #24231f} .sums div:last-child{border:0}
+  .sums b.ok{color:var(--ok)} .sums b.bad{color:#ff8d8d}
+  .veil{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.72);display:flex;align-items:flex-end;justify-content:center}
+  .sheet{width:100%;max-width:620px;max-height:92vh;overflow:auto;background:#0d0d0c;border:2px solid var(--gold2);border-bottom:0;border-radius:26px 26px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom))}
+  .sheet h3{font-size:24px;margin:0 0 12px}
+  .foot{text-align:center;color:var(--mute);font-size:15px;margin-top:12px}
+  [hidden]{display:none!important}
+  @media (min-width:900px){main{max-width:720px;padding-top:26px}.veil{align-items:center}.sheet{border-bottom:2px solid var(--gold2);border-radius:26px}}
+</style></head>
+<body>
+<header class="top">
+  <div class="brand"><img src="./operations/dist/resources/cos-wordmark.webp" alt="Cameras Onsite" width="1451" height="506"><span class="who" id="who" aria-hidden="true"></span></div>
+  <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+</header>
+<main id="main">
+  <div id="msg" class="note" role="status" hidden></div>
+  <div id="gate" class="gate" role="status">Checking your sign-in…</div>
+  <section id="view" hidden></section>
+</main>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1"></script>
+<script src="./my-jobs.js?v=jobs-20270101b" defer></script>
+</body></html>
