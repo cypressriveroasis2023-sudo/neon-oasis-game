@@ -176,3 +176,45 @@ test('inventory authenticates the approved actor and checks complete current rea
     assert.equal((await f.handler(post({action:'inventory'}))).ok,false);
   }
 });
+
+test('unit swap asks are exact (James, 1 Jan 2027)', () => {
+  assert.deepEqual(readFixAsk({action: 'unit_swaps'}), {action: 'unit_swaps'});
+  assert.deepEqual(readFixAsk({action: 'unit_swap_log', old: 'Spotter 292', new: ' Spotter 245 '}), {action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245', note: ''});
+  assert.deepEqual(readFixAsk({action: 'unit_swap_log', old: 'SS048', new: 'SS HYBRID 252', note: 'Knights'}).note, 'Knights');
+  assert.equal(readFixAsk({action: 'unit_swap_log', old: 'Spotter 245', new: 'spotter 245'}), null);
+  assert.equal(readFixAsk({action: 'unit_swap_log', old: 'Spotter', new: 'Spotter 245'}), null);
+  assert.equal(readFixAsk({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245;drop'}), null);
+  assert.equal(readFixAsk({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245', note: 'x'.repeat(501)}), null);
+  assert.equal(readFixAsk({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245', extra: 1}), null);
+  assert.deepEqual(readFixAsk({action: 'unit_swap_cancel', id: 7}), {action: 'unit_swap_cancel', id: 7});
+  assert.equal(readFixAsk({action: 'unit_swap_cancel', id: '7'}), null);
+  assert.equal(readFixAsk({action: 'unit_swap_cancel', id: 0}), null);
+});
+
+test('a unit swap is logged after the account check, with the person named, then noted in the Fix list log', async () => {
+  const {calls, handler} = fake('it', {cos_fix_recent_v1: [], cos_unit_swap_log_v1: {id: 3, old_unit: 'SPOTTER 292', new_unit: 'SPOTTER 245'}});
+  const r = await handler(post({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245'}));
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).contract, 'COS_UNIT_SWAP_LOGGED_V1');
+  const order = calls.filter(([u]) => u.includes('/rpc/')).map(([u]) => u.split('/').pop());
+  assert.deepEqual(order, ['cos_fix_recent_v1', 'cos_unit_swap_log_v1', 'cos_fix_log_v1']);
+  const args = calls.find(([u]) => u.endsWith('cos_unit_swap_log_v1'))[1];
+  assert.deepEqual(args, {p_old: 'Spotter 292', p_new: 'Spotter 245', p_by: 'James Martin (IT, Fix list)', p_note: null});
+  assert.equal(calls.some(([u]) => u.includes('mhelpdesk')), false);
+});
+
+test('a unit swap the database refuses says why, and nothing else is written', async () => {
+  const refuse = new Response(JSON.stringify({code: '22023', message: 'COS does not know the unit that went in (Spotter 999).'}), {status: 400});
+  const {calls, handler} = fake('owner', {cos_fix_recent_v1: [], cos_unit_swap_log_v1: refuse});
+  const r = await handler(post({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 999'}));
+  assert.equal(r.status, 400);
+  assert.match((await r.json()).error, /does not know the unit that went in/);
+  assert.equal(calls.some(([u]) => u.endsWith('cos_fix_log_v1')), false);
+});
+
+test('a Service sign-in cannot read or log unit swaps', async () => {
+  const {calls, handler} = fake('service');
+  assert.equal((await handler(post({action: 'unit_swaps'}))).status, 403);
+  assert.equal((await handler(post({action: 'unit_swap_log', old: 'Spotter 292', new: 'Spotter 245'}))).status, 403);
+  assert.equal(calls.some(([u]) => u.includes('/rpc/')), false);
+});

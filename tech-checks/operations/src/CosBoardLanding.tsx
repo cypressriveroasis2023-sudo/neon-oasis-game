@@ -38,7 +38,7 @@ import {centralToUnix, deskCameras, deskClipDrive, deskClipPhone, deskClips, des
 import {alertMail} from './alerts/client';
 import {readDownAlerts, saveApproval, withdrawApproval} from './downAlerts';
 import {forceInventory} from './inventoryCheck';
-import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold} from './fixList';
+import {askInventory, askFreshReading, linkTrackerUnits, logContinue, readFixList, readTrackerUnits, releaseHold, readUnitSwaps, logUnitSwap, cancelUnitSwap} from './fixList';
 import {boardEditState, handFixRequest, type BoardEditFlags, type BoardEditState, type BoardFixStep} from './cosBoard/boardEdit';
 import {Investigations, type InvestigationHost} from './investigations/Investigations';
 import {mountCosBoard} from './cosBoard/boardApp';
@@ -507,6 +507,10 @@ export default function CosBoardLanding({feed, recorderRows, now, fieldMap, rout
         log: (kind: string, key: string, unit: string, result: string, detail: Record<string, unknown>) => logContinue(kind, key, unit, result, detail),
         trackers: () => readTrackerUnits(),
         linkTrackers: (links: {productId: string; unitId: string; deviceId: string}[]) => linkTrackerUnits(links),
+        // Unit swaps COS follows by itself, and what is still to change in mHelp (James, 1 Jan 2027).
+        unitSwaps: () => readUnitSwaps(),
+        logSwap: (old: string, nu: string, note: string) => logUnitSwap(old, nu, note),
+        cancelSwap: (id: number) => cancelUnitSwap(id),
       },
       // Email a vendor from the unit card (James, 25 Nov): SIM cancellations and Eyeforce account changes.
       // The server keeps the templates, decides who may send which, and verifies the signed-in person's Gmail.
