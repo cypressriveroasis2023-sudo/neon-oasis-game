@@ -8,11 +8,13 @@ import {runInNewContext} from 'node:vm';
 import {createHash, webcrypto} from 'node:crypto';
 import * as Rules from './match.ts';
 import * as HolRules from './holiday.ts';
+import * as RecRules from './recorder.ts';
 import * as CoverageRules from '../holiday-cal/coverage.ts';
 const {reconcileSite, BAD_OUTCOMES} = CoverageRules.reconcileSite ? CoverageRules : CoverageRules.default;
 
 const M = Rules.build ? Rules : Rules.default;
 const HOL = HolRules.unitHoliday ? HolRules : HolRules.default;
+const REC = RecRules.runRecorder ? RecRules : RecRules.default;
 const require = createRequire(new URL('../../../operations/package.json', import.meta.url));
 const ts = require('typescript');
 const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '');
@@ -104,7 +106,8 @@ function harness(options = {}) {
       if (name === 'cos_unit_watchful_link_set_v1') { state.linkSets = [...(state.linkSets || []), copy(args)]; return {data: null, error: null}; }
       if (name === 'cos_match_watchful_last_v1') return {data: copy(options.lastRun?.(state) ?? null)};
       if (name === 'cos_match_watchful_undone_v1') {state.undone.push(copy(args)); return {data: null};}
-      if (name === 'cos_cam_setting_log_v1') {state.log.push(copy(args.p)); return {data: 1};}
+      if (name === 'cos_cam_setting_log_v1') {state.log.push({...copy(args.p), at: new Date().toISOString()}); return {data: 1};}
+      if (name === 'cos_cam_setting_recent_v1') return {data: copy(options.recentLog ?? state.log.filter(l => Number(l.camera_device_id) === Number(args.p_camera)))};
       if (name === 'cos_sched_plan_save_v1') {state.storedPlans.push(...copy(args.p_rows)); return {data: args.p_rows.length, error: null};}
       if (name === 'cos_sched_watchful_save_v1') {state.storedWatchful.push(...copy(args.p_rows)); return {data: args.p_rows.length, error: null};}
       throw new Error('Unexpected RPC in test: ' + name);
@@ -126,7 +129,7 @@ function harness(options = {}) {
       const data = copy(pages.get(url.pathname));
       return json(data === undefined ? {ResponseCode: 1} : {ResponseCode: 0, Data: data});
     }
-    if (method !== 'PUT' || ![P.intrusion, P.outputs].includes(url.pathname)) throw new Error('Unexpected mutation: ' + method + ' ' + url.pathname);
+    if (method !== 'PUT' || !([P.intrusion, P.outputs].includes(url.pathname) || /^\/LAPI\/V1\.0\/Channels\/\d+\/Smart\/IntrusionDetection\/WeekPlan$/.test(url.pathname))) throw new Error('Unexpected mutation: ' + method + ' ' + url.pathname);
     const sent = JSON.parse(init.body);
     state.puts.push({path: url.pathname, data: copy(sent), runsBeforePut: [...state.runs.values()].map(copy)});
     if (options.rejectPut?.(url.pathname, state)) return json({ResponseCode: 1, ResponseString: 'Refused'});
@@ -140,8 +143,8 @@ function harness(options = {}) {
     Deno: {env: {get: k => ({SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', MATCH_WATCHFUL_LIVE: options.liveOff ? 'off' : 'on', MATCH_WATCHFUL_RETRY_MS: '0', MATCH_WATCHFUL_BUDGET_MS: options.budgetMs === undefined ? undefined : String(options.budgetMs), WATCHFUL_BOT_EMAIL: 'fixture@example.test', WATCHFUL_BOT_PASSWORD: 'fixture-password'})[k]}, serve: fn => {state.handler = fn;}},
     createClient: () => db,
     crypto: {getRandomValues: webcrypto.getRandomValues.bind(webcrypto), subtle: {digest: async (alg, data) => {const b = createHash(alg.toLowerCase()).update(data).digest(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length);}}},
-    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M, HOL, reconcileSite, BAD_OUTCOMES,
-    login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
+    CAM_PORTS: [80, 1400, 1500, 1600, 1700], LOGIN: L + 'Login', M, HOL, REC, reconcileSite, BAD_OUTCOMES,
+    login: async (f, host, port, u, p) => {state.events.push('camera:signIn'); state.passwords = [...(state.passwords || []), p]; if (options.refuseLogin) throw new Error('login refused; not retried'); return {f, base: `http://${host}:${port}`, key: '', nc: 0, ch: 'realm="fixture",nonce="fixture",qop="auth"', u, p};},
     get: async (s, path) => {const res = await s.f(s.base + path, {method: 'GET'}); return {http: res.status, json: await res.json().catch(() => null)};},
     signIn: async () => {state.events.push('watchful:signIn'); return 'fixture-token';},
     readSite: async (_token, pid) => {state.events.push('watchful:readSite'); state.pid = pid;
@@ -233,8 +236,8 @@ test('Owner/IT authorization is enforced before camera or Watchful access', asyn
   assert.equal(r.status, 401); assert.equal(h.state.puts.length, 0);
 });
 
-test('serial mismatch, missing targets and recorders are never written', async () => {
-  for (const options of [{pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}}, {noTarget: true}, {cameras: [{...CAM, device_model: 'ALI-NR-TEST'}]}]) {
+test('serial mismatch and missing targets are never written', async () => {
+  for (const options of [{pages: {[P.info]: {SerialNumber: 'DIFFERENT-CAMERA'}}}, {noTarget: true}]) {
     const h = harness(options); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
     assert.equal(h.state.puts.length, 0);
     assert.ok(r.status === 409 || r.body.cameras[0].result === 'failed');
@@ -1195,4 +1198,95 @@ test('a unit with no holiday list uses its own Watchful link and says where it c
   const n = await none.call(applyUnit);
   assert.equal(n.status, 409); assert.equal(n.body.unlinked, true);
   assert.match(n.body.error, /Pick it below/);
+});
+
+// ---------- recorder units (31 Dec 2026): every camera behind the recorder, one channel at a time
+const RECORDER = {id: 235, unit_key: 'HELIOS 012', device_name: 'Lab recorder', device_model: 'ALI-NR040F-1', device_serial: 'TEST-SERIAL', activation_state: 'active'};
+const recPlan = () => ({Num: 8, Days: [1, 2, 3, 4, 5, 6, 7, 8].map(ID => ({ID, Num: 1, TimeSectionInfos: [{Begin: '00:00:00', End: '24:00:00', ArmingType: 0}]}))});
+const R = {channels: L + 'Channels/System/DeviceInfos', wp: n => L + 'Channels/' + n + '/Smart/IntrusionDetection/WeekPlan', ci: n => L + 'Channels/' + n + '/System/DeviceInfo', link: n => L + 'Channels/' + n + '/Smart/IntrusionDetection/LinkageActions'};
+const recPages = (extra = {}) => ({[R.channels]: {DeviceInfos: [{ID: 1, SerialNumber: 'CAM-1'}, {ID: 2, SerialNumber: 'CAM-2'}, {ID: 3, SerialNumber: ''}]},
+  [R.wp(1)]: recPlan(), [R.wp(2)]: recPlan(), [R.ci(1)]: {SerialNumber: 'CAM-1'}, [R.ci(2)]: {SerialNumber: 'CAM-2'},
+  [R.link(1)]: {Num: 1, Actions: [{ActID: 28}]}, ...extra});
+const recHarness = (options = {}) => harness({cameras: [RECORDER], armed, ...options, pages: recPages(options.pages)});
+
+test('recorder preview reads every connected channel and writes nothing', async () => {
+  const h = recHarness(); const r = await h.call({action: 'preview', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200); assert.equal(r.body.recorder, true);
+  assert.deepEqual(r.body.cameras.map(c => [c.id, c.result]), [[REC.chId(235, 1), 'would_change'], [REC.chId(235, 2), 'would_change']]);
+  assert.deepEqual(r.body.cameras[0].pages.intrusion.want.slice(0, 2), ['Mon 00:00–05:00, 18:00–24:00', 'Tue 00:00–05:00, 18:00–24:00']);
+  assert.match(r.body.cameras[0].pages.outputs.note, /shows sound warning settings.*does not change them/);
+  assert.match(r.body.cameras[1].pages.outputs.note, /did not show/);
+  assert.equal(h.state.puts.length, 0); assert.equal(h.state.runs.size, 0);
+  assert.equal(h.state.events.filter(e => e === 'camera:signIn').length, 1);
+});
+
+test('recorder apply saves first, sets Monday to Sunday, keeps the holiday day and reads every channel back', async () => {
+  const h = recHarness(); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.cameras.map(c => c.result), ['matched', 'matched']);
+  assert.deepEqual(h.state.puts.map(p => p.path), [R.wp(1), R.wp(2)]);
+  const sent = h.state.puts[0].data;
+  assert.deepEqual(sent.Days.find(d => d.ID === 1), {ID: 1, Num: 2, TimeSectionInfos: [{Begin: '00:00:00', End: '05:00:00', ArmingType: 0}, {Begin: '18:00:00', End: '24:00:00', ArmingType: 0}]});
+  assert.deepEqual(sent.Days.find(d => d.ID === 8), recPlan().Days[7]);
+  assert.deepEqual(sent.Days.find(d => d.ID === 3), recPlan().Days[2]);
+  // the original was saved before the PUT
+  const firstRunBefore = h.state.puts[0].runsBeforePut.at(-1);
+  assert.equal(firstRunBefore.cameras[0].pages.intrusion.attempted, true);
+  assert.deepEqual(firstRunBefore.cameras[0].pages.intrusion.before, recPlan());
+  assert.deepEqual(h.state.log.map(l => [l.camera_device_id, l.setting, l.ok]), [[235, 'intrusionPlan ch1', true], [235, 'intrusionPlan ch2', true]]);
+  assert.equal(h.state.events.filter(e => e === 'camera:signIn').length, 1);
+});
+
+test('one camera of the recorder at a time', async () => {
+  const h = recHarness(); const r = await h.call({action: 'apply', unit: 'HELIOS 012', channel: 2});
+  assert.deepEqual(r.body.cameras.map(c => [c.id, c.result]), [[REC.chId(235, 2), 'matched']]);
+  assert.deepEqual(h.state.puts.map(p => p.path), [R.wp(2)]);
+  const bad = await recHarness().call({action: 'apply', unit: 'HELIOS 012', channel: 40});
+  assert.equal(bad.status, 400);
+});
+
+test('undo puts a recorder channel back only while it holds what Match wrote', async () => {
+  const h = recHarness(); const a = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  const u = await h.call({action: 'undo', run_id: a.body.run_id});
+  assert.equal(u.status, 200);
+  assert.deepEqual(u.body.cameras.map(c => c.result), ['undone', 'undone']);
+  assert.deepEqual(h.state.pages.get(R.wp(1)), recPlan());
+  assert.equal(h.state.undone.length, 1);
+  // changed on the recorder since: left alone
+  const h2 = recHarness(); const a2 = await h2.call({action: 'apply', unit: 'HELIOS 012', channel: 1});
+  h2.state.pages.set(R.wp(1), {...recPlan(), Days: recPlan().Days.map(d => d.ID === 4 ? {...d, TimeSectionInfos: [{Begin: '01:00:00', End: '02:00:00', ArmingType: 0}]} : d)});
+  const u2 = await h2.call({action: 'undo', run_id: a2.body.run_id});
+  assert.equal(u2.body.cameras[0].pages.intrusion.result, 'left');
+  assert.equal(h2.state.puts.length, 1);
+});
+
+test('a recorder that refuses the password is tried once, logged, and not signed in to again within the hour', async () => {
+  const h = recHarness({refuseLogin: true}); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.body.cameras[0].result, 'failed');
+  assert.match(r.body.cameras[0].note, /refused COS’s saved password/);
+  assert.equal(h.state.events.filter(e => e === 'camera:signIn').length, 1);
+  assert.deepEqual(h.state.log.map(l => [l.setting, l.ok]), [['login', false]]);
+  const again = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.match(again.body.cameras[0].note, /minutes ago|waits an hour/);
+  assert.equal(h.state.events.filter(e => e === 'camera:signIn').length, 1);
+  assert.equal(h.state.puts.length, 0);
+});
+
+test('a recorder with another serial, or a channel with another camera, is never written', async () => {
+  const h = recHarness({pages: {[P.info]: {SerialNumber: 'OTHER-RECORDER'}}}); const r = await h.call({action: 'apply', unit: 'HELIOS 012'});
+  assert.equal(r.body.cameras[0].result, 'failed'); assert.equal(h.state.puts.length, 0);
+  const h2 = recHarness({pages: {[R.ci(1)]: {SerialNumber: ''}}}); const r2 = await h2.call({action: 'apply', unit: 'HELIOS 012', channel: 1});
+  assert.equal(r2.body.cameras[0].pages.intrusion.result, 'held'); assert.equal(h2.state.puts.length, 0);
+});
+
+test('recorder week rules', () => {
+  const plan = recPlan();
+  assert.equal(REC.recMatches(plan, allDay), true);
+  assert.equal(REC.recBuild(plan, allDay).changed, false);
+  const noMonday = {...allDay, 1: []};
+  assert.equal(REC.recBuild(plan, noMonday).ok, false);
+  assert.equal(REC.recWeek({Days: plan.Days.slice(1)}), null);
+  assert.equal(REC.loginWait([{setting: 'login', ok: false, at: new Date(Date.now() - 10 * 60000).toISOString()}], [], Date.now()) !== null, true);
+  assert.equal(REC.loginWait([{setting: 'login', ok: false, at: new Date(Date.now() - 2 * 3600000).toISOString()}], [], Date.now()), null);
+  assert.deepEqual(REC.splitId(REC.chId(235, 4)), {rec: 235, ch: 4});
 });

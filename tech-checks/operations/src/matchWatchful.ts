@@ -14,9 +14,11 @@ const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-match-wa
 export type MwAct = {act: 'light' | 'sound'; on: boolean; now: string[]; want: string[]; followsWeek: boolean};
 export type MwPage = {label: string; result: string; note: string | null; now: string[]; want: string[]; acts: MwAct[]};
 export type MwCamera = {id: number; camera: string; result: string; note: string | null; disarmNote: string | null;
-  light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; again: boolean; tries: number; pages: {intrusion: MwPage | null; outputs: MwPage | null}};
+  light: boolean | null; sound: boolean | null; checkedAt: string | null; compareRefreshed: boolean; again: boolean; tries: number; pages: {intrusion: MwPage | null; outputs: MwPage | null};
+  /** A camera behind a recorder (31 Dec 2026): which recorder and channel. */
+  recorder: {id: number; channel: number | null} | null};
 export type MwRun = {action: string; unit: string; live: boolean; runId: number | null; site: {name: string; week: string[]} | null; cameras: MwCamera[];
-  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null; startOver: boolean; linkNote?: string | null};
+  checkedAt: string | null; watchfulReadAt: string | null; compareRefreshed: boolean; compareNote: string | null; startOver: boolean; linkNote?: string | null; recorder: boolean};
 export type MwLast = {id: number; at: string; status: string; watchful: string; by: string; undone: boolean; undoId?: number | null; undoAt?: string | null} | null;
 export type MwAnswer<T> = {ok: true; data: T} | {ok: false; error: string; unlinked?: boolean; retry?: boolean; busy?: boolean};
 
@@ -35,7 +37,7 @@ export function parseRun(v: any): MwRun | null {
   return {
     action: str(v.action, 20) || '', unit: str(v.unit, 80) || '', live: v.live === true,
     checkedAt: str(v.checked_at, 40), watchfulReadAt: str(v.watchful_checked_at, 40), compareRefreshed: v.compare_refreshed === true, compareNote: str(v.compare_note, 400),
-    startOver: v.start_over === true, linkNote: str(v.link_note, 300),
+    startOver: v.start_over === true, linkNote: str(v.link_note, 300), recorder: v.recorder === true,
     runId: Number.isFinite(Number(v.run_id)) && v.run_id !== null ? Number(v.run_id) : null,
     site: v.site && typeof v.site === 'object' ? {name: str(v.site.name, 120) || '', week: lines(v.site.week)} : null,
     cameras: v.cameras.slice(0, 8).map((c: any) => ({
@@ -43,6 +45,8 @@ export function parseRun(v: any): MwRun | null {
       checkedAt: str(c?.checked_at, 40), compareRefreshed: c?.compare_refreshed === true, again: c?.again === true, tries: Number(c?.tries) === 2 ? 2 : 1,
       disarmNote: str(c?.disarm_note, 300), light: bool(c?.outputs?.light), sound: bool(c?.outputs?.sound),
       pages: {intrusion: page(c?.pages?.intrusion), outputs: page(c?.pages?.outputs)},
+      recorder: c?.recorder && Number.isInteger(Number(c.recorder.id)) && Number(c.recorder.id) > 0
+        ? {id: Number(c.recorder.id), channel: Number.isInteger(c.recorder.channel) && c.recorder.channel > 0 ? c.recorder.channel : null} : null,
     })),
   };
 }
@@ -74,6 +78,9 @@ async function run(body: Record<string, unknown>, fetcher: typeof fetch, token: 
 /** One press: read Watchful, set the cameras, read them back. */
 export const matchWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
   run({action: 'apply', unit, enable_supported_warnings: true}, fetcher, token, 'No connection. COS could not tell whether the cameras were changed. Use Verify now to read their current schedules before trying another change.');
+/** One camera behind a recorder (James, 31 Dec 2026: "one at a time on the recorder"). */
+export const matchWatchfulChannel = (unit: string, channel: number, fetcher: typeof fetch = fetch, token?: string | null) =>
+  run({action: 'apply', unit, channel, enable_supported_warnings: true}, fetcher, token, 'No connection. COS could not tell whether this camera was changed. Use Verify now to read the current schedules before trying another change.');
 /** What it would change, without changing anything. */
 export const previewWatchful = (unit: string, fetcher: typeof fetch = fetch, token?: string | null) =>
   run({action: 'preview', unit, enable_supported_warnings: true}, fetcher, token, 'No connection. Try again.');

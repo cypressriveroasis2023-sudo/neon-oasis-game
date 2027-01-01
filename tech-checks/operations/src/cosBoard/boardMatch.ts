@@ -10,7 +10,11 @@
 
    Start over (James, 17 Dec 2026: "if it does [fail] there has to be a way to just start over"): when a press could not
    finish, the gold button reads Start over. It is the same press again from the top: a new Watchful read and a new
-   sign-in to every camera. Cameras that already match are left alone. The server says when it is worth offering. */
+   sign-in to every camera. Cameras that already match are left alone. The server says when it is worth offering.
+
+   Recorder units (James, 31 Dec 2026: "works with all the cameras on an nvr or ... one at a time on the recorder"): the
+   cameras behind a recorder are set one channel at a time; each one's row also has Match this camera only. A recorder's
+   light and sound settings are read and shown, never changed. */
 
 export const MATCH_CSS = `
 .mw .mw-top{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:2px 0 8px}
@@ -42,7 +46,9 @@ export const MATCH_CSS = `
 .mw .mw-link .mw-pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mw .mw-link select{flex:1 1 260px;min-height:44px;border-radius:10px;padding:0 10px;background:#131211;color:inherit;border:1px solid rgba(255,255,255,.22);font:inherit;font-size:15px}
 .mw .mw-linknote{font-size:12px;opacity:.75;margin:4px 0 0}
-@media (max-width:560px){ .mw .mw-go{width:100%} .mw .mw-alt{flex:1} }
+.mw .mw-one{margin:6px 0 2px;padding:8px 14px;min-height:40px;font-size:14px}
+.mw .mw-rec{margin:0 0 8px;font-size:13px;opacity:.85;line-height:1.4}
+@media (max-width:560px){ .mw .mw-go{width:100%} .mw .mw-alt{flex:1} .mw .mw-one{width:100%} }
 `;
 
 /* What one camera's result means, in plain words. tone: ok / warn / bad / "" */
@@ -66,6 +72,7 @@ const PAGE_WORD = {
   not_supported:'not supported on this camera', unverified:'not verified',
   not_read:'could not be read', not_confirmed:'did not read back right', undone:'put back', left:'left as it is',
   nothing_to_undo:'nothing to put back', undo_not_confirmed:'undo did not read back right',
+  recorder_left:'left as they are on the recorder',
 };
 const matched = r => r==='matched' || r==='matches';
 const unfinished = r => r==='partly' || r==='failed';
@@ -79,7 +86,7 @@ function cameraResult(c){
   if(!matched(c.result)) return c.result;
   if(!matched(c.pages?.intrusion?.result)) return 'unverified';
   const warnings=warningResult(c.pages?.outputs);
-  if(warnings==='not_supported') return 'intrusion_only';
+  if(warnings==='not_supported' || warnings==='recorder_left') return 'intrusion_only';
   return matched(warnings) ? c.result : 'unverified';
 }
 /* The lines under one camera: intrusion, lights and sound, then any note. */
@@ -88,7 +95,7 @@ export function mwLines(c){
   const ip = c.pages && c.pages.intrusion, op = c.pages && c.pages.outputs;
   if(ip) out.push({text:'Intrusion schedule: '+(PAGE_WORD[ip.result]||ip.result)});
   if(op){
-    const acts = op.result==='not_supported' ? [] : op.acts || [];
+    const acts = op.result==='not_supported' || op.result==='recorder_left' ? [] : op.acts || [];
     const label = acts.length===1 ? (acts[0].act==='light'?'Light warning schedule':'Sound warning schedule')
       : acts.length===2 ? 'Lights and sound schedule' : 'Warning schedule';
     const parts = acts.map(a=>a.act+' '+(a.on?'on':'off'));
@@ -180,6 +187,22 @@ export function makeMatch(dep){
       readLast(v, d);
     });
   }
+  /* One camera behind the recorder. Its new answer takes that camera's place in the list. */
+  function pressChannel(v, d, c){
+    const ch = c.recorder && c.recorder.channel; if(!ch || !hooks()?.applyChannel) return;
+    return go(v, d, 'Setting camera '+ch+' on the recorder to Watchful. This takes about half a minute; keep this card open.', async ()=>{
+      d.pressed = true;
+      const r = await hooks().applyChannel(v.k, ch);
+      if(!r.ok){ d.msg = {tone:r.unlinked?'warn':'err', text:r.error}; if(r.unlinked)needLink(v,d); return; }
+      d.link = null;
+      const mine = r.data.cameras.find(x=>x.id===c.id);
+      d.run = d.run && d.run.recorder && mine ? {...r.data, cameras:d.run.cameras.map(x=>x.id===c.id?mine:x)} : r.data;
+      d.msg = mine ? {tone:mwWord(cameraResult(mine)).tone==='ok'?'ok':'warn', text:(mine.camera||'Camera '+ch)+': '+mwWord(cameraResult(mine)).text+'.'} : mwSummary(r.data);
+      if(mwCanUndo(r.data)) d.undoRun=r.data;
+      if(dep.onChecked) await dep.onChecked(v,r.data);
+      readLast(v, d);
+    });
+  }
   function verify(v,d=state(v)){
     if(!hooks()?.preview) return;
     if(d.el) d.el.open=true;
@@ -241,7 +264,7 @@ export function makeMatch(dep){
       h('div',{class:'mw-pick'},sel,h('button',{class:'mw-go',type:'button',disabled:!L.pick||L.saving||!!d.busy?true:null,onclick:()=>saveLink(v,d)},L.saving?'Saving…':'Save')),
       L.err ? h('div',{class:'mw-msg err',role:'alert',text:L.err}) : null);
   }
-  function camRow(c){
+  function camRow(c, v, d){
     const w = c.again===true && unfinished(cameraResult(c)) ? {text:'Did not finish', tone:'warn'} : mwWord(cameraResult(c));
     const compare=(title,now,want)=>h('div',{class:'mw-compare'},
       h('div',null,h('b',null,title+' · camera'),h('ul',null,...(now?.length?now:['Not read']).map(t=>h('li',{text:t})))),
@@ -252,9 +275,12 @@ export function makeMatch(dep){
     for(const a of op?.acts||[]) plans.push(h('div',null,h('p',{class:'note',text:(a.act==='light'?'Light':'Sound')+' warning is '+(a.on?'on':'off')+'. '+(a.followsWeek?'Weekly plan is selected.':'Weekly mode has not been verified.')}),compare(a.act==='light'?'Light warning schedule':'Sound warning schedule',a.now,a.want)));
     const lines = mwLines(c);
     if(c.tries===2) lines.push({text:'COS tried this camera twice in this press.', note:true});
+    const one = c.recorder && c.recorder.channel && hooks()?.applyChannel && !matched(cameraResult(c)) && cameraResult(c)!=='intrusion_only' && c.result!=='holiday'
+      ? h('button',{class:'mw-alt mw-one',type:'button',disabled:!!d.busy,onclick:()=>pressChannel(v,d,c)},'Match this camera only') : null;
     return h('div',{class:'mw-cam'},
       h('h5',null,c.camera||'Camera',h('span',{class:'mw-tag '+w.tone,text:w.text})),
       h('ul',null,...lines.map(x=>h('li',{class:x.note?'note':null,text:x.text}))),
+      one,
       plans.length?h('details',{class:'mw-week'},h('summary',null,'Review camera and Watchful times'),...plans):null);
   }
   function draw(v, d){
@@ -276,7 +302,8 @@ export function makeMatch(dep){
       if(d.run.checkedAt) kids.push(h('p',{class:'mw-last',text:'Check completed: '+new Date(d.run.checkedAt).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'})+' Central'}));
       if(d.run.linkNote) kids.push(h('p',{class:'mw-linknote',id:'mwLinkNote',text:d.run.linkNote}));
       if(!d.run.compareRefreshed) kids.push(h('p',{class:'mw-msg warn',text:d.run.compareNote||'The saved Schedule vs Watchful comparison has not been refreshed. Use these camera readings for this check.'}));
-      for(const c of d.run.cameras) kids.push(camRow(c));
+      if(d.run.recorder) kids.push(h('p',{class:'mw-rec',id:'mwRecorder',text:'These cameras are on a recorder. Match Watchful sets them one at a time; Match this camera only does just one. Their light and sound settings are shown but not changed.'}));
+      for(const c of d.run.cameras) kids.push(camRow(c, v, d));
       if(d.run.site && d.run.site.week && d.run.site.week.length){
         kids.push(h('details',{class:'mw-week'},h('summary',null,'Watchful armed times'+(d.run.site.name?' · '+d.run.site.name:'')),h('ul',null,...d.run.site.week.map(t=>h('li',{text:t})))));
       }
