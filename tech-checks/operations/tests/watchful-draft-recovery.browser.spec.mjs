@@ -86,7 +86,7 @@ test('Watchful keeps the model evidence for a saved job when Service reopens it'
  }finally{await srv.close();}
 });
 
-test('Service has just one Camera tests entry when Start Here is present',async({page})=>{
+test('Service has just one setup checklist entry, and the live camera test beside it, when Start Here is present',async({page})=>{
  const srv=await start();
  try {
   await page.goto(srv.url+'/?as=josh');
@@ -95,12 +95,13 @@ test('Service has just one Camera tests entry when Start Here is present',async(
   const home=page.locator('[data-cos-start-here]');
   let entry=home;
   if(page.viewportSize().width<=900){
-    await expect(home.getByRole('button',{name:/^Camera tests/})).toHaveCount(0);
+    await expect(home.getByRole('button',{name:/^Camera setup checklist/})).toHaveCount(0);
     await home.getByRole('button',{name:'More tools'}).click();
     entry=page.getByRole('dialog');
   }
-  const cameraTests=entry.getByRole('button',{name:/^Camera tests/});
+  const cameraTests=entry.getByRole('button',{name:/^Camera setup checklist/});
   await expect(cameraTests).toHaveCount(1);
+  await expect(entry.getByRole('button',{name:/^Camera test /})).toHaveCount(1);
   await expect(page.locator('[data-cos-watchful-setup]')).toHaveCount(0);
   await cameraTests.click();
   const d=page.locator('dialog.ws-dialog');

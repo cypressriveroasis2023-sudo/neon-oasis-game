@@ -14,20 +14,23 @@ import {noteHomeCount} from './cosTray';
 import {readFieldJobs} from './fieldJobs';
 import {readDayAll, wantDeskTab} from './workDesk';
 import FieldJobReview from './FieldJobReview';
+import WalkTestReview from './WalkTestReview';
+import {readWalkTests} from './walkTests';
 import {HOME_GROUPS, greeting, homeDay, managerHome, type HomeAct, type HomeCard, type HomeFilter, type HomeSources, type HomeStep} from './managerHome';
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', {timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit'});
 const SHOW = 6;
 
 export async function readHomeSources(): Promise<HomeSources> {
-  const [src, sd, jobs, day] = await Promise.all([
+  const [src, sd, jobs, day, walks] = await Promise.all([
     readNeedSources().catch(() => ({board: boardCount(), holidays: null, cases: null, manager: null, fixHolds: null, desk: null} as NeedSources)),
     // A sign-in the SD check does not answer is "not offered"; anything else that fails is "could not be read".
     readSdCards().then(r => r.ok ? r.data : r.status === 401 || r.status === 403 || r.status === 404 ? undefined : null, () => null),
     readFieldJobs().catch(() => null),
     readDayAll().catch(() => null),
+    readWalkTests().catch(() => null),
   ]);
-  return {src, sd, jobs, day};
+  return {src, sd, jobs, day, walks};
 }
 
 export function StepLine({steps}: {steps: HomeStep[]}) {
@@ -110,6 +113,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
   const [filter, setFilter] = useState<HomeFilter>('all');
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [review, setReview] = useState<string | null>(null);
+  const [walk, setWalk] = useState<string | null>(null);
   const [, setTick] = useState(0);
   const gen = useRef(0);
   // The Fleet board stays loaded behind this screen (App keeps it mounted) so its count is here without a visit. The
@@ -134,7 +138,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
 
   const now = Date.now();
   const board = boardCount();
-  const home = useMemo(() => data ? managerHome({src: {...data.src, board: board ?? data.src.board}, sd: data.sd, jobs: data.jobs}, now) : null, [data, board, Math.floor(now / 60000)]);
+  const home = useMemo(() => data ? managerHome({...data, src: {...data.src, board: board ?? data.src.board}}, now) : null, [data, board, Math.floor(now / 60000)]);
   useEffect(() => { noteHomeCount(home && home.downKnown ? home.counts.all : null); }, [home?.counts.all, home?.downKnown]);
 
   const run = (a: HomeAct) => {
@@ -142,6 +146,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
     if (a.kind === 'unit') return fleet({unitLabel: a.unit});
     if (a.kind === 'text') return openTechText({text: a.text, title: a.title});
     if (a.kind === 'job') return setReview(a.id);
+    if (a.kind === 'walk') return setWalk(a.id);
     const g = a.go;
     if (g.unit) return fleet({unitLabel: g.unit});
     if (g.view) { requestBoardView(g.view); return fleet(); }
@@ -210,6 +215,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
         </section>
       </div>
     </div>}
+    {walk && <WalkTestReview id={walk} onClose={() => setWalk(null)} onChanged={() => void load()}/>}
     {review && <FieldJobReview id={review} onClose={() => setReview(null)} onChanged={() => void load()}/>}
   </section>;
 }
