@@ -20,8 +20,8 @@ export const UNITS = [
   { unit: 'SPOTTER 903', customer: 'Someone Else', address: '77 Nowhere Blvd, Houston, TX', a: '9000003' },
 ];
 
-export function world({ on = [TECH.id], routeFails = false, day = { inspection: null, stock: null, take_in: [], returned: [] } } = {}) {
-  const t = { jobs: [], steps: [], asks: [], sync: new Map(), saved: [], routeCalls: 0, day };
+export function world({ on = [TECH.id], routeFails = false, day = { inspection: null, stock: null, take_in: [], returned: [] }, it = null } = {}) {
+  const t = { jobs: [], steps: [], asks: [], sync: new Map(), saved: [], routeCalls: 0, day, it };
   let seq = 100;
   const store = {
     techOn: async id => on.includes(id),
@@ -36,6 +36,7 @@ export function world({ on = [TECH.id], routeFails = false, day = { inspection: 
     putStep: async row => { const i = t.steps.findIndex(s => s.job_id === row.job_id && s.key === row.key); if (i >= 0) t.steps[i] = row; else t.steps.push(row); },
     units: async () => UNITS,
     day: async () => { if (!t.day) throw new Error('day'); return t.day; },
+    itDay: async () => { if (!t.it) throw new Error('it day'); return t.it; },
     asks: async ids => t.asks.filter(a => ids.includes(a.job_id)).map(a => ({ ...a })),
     addAsk: async row => { t.asks.push({ id: U(900 + t.asks.length), answer: null, answered_at: null, ...row }); },
     answerAsk: async (id, answer, by, at) => { const a = t.asks.find(x => x.id === id && !x.answered_at); if (!a) return false; Object.assign(a, { answer, answered_at: at, answered_by: by }); return true; },

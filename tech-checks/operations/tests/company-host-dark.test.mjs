@@ -15,7 +15,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   const watchfulTag='    <script type="module" src="./watchful-setup/host.js?v=ws-v6"></script>\n';
   assert.equal(html.split(watchfulTag).length-1,1);
   // Reviewed extension: the "What are you doing?" start screen for IT and Service.
-  const startHereTag='    <script type="module" src="./start-here/host.js?v=gold-20270101"></script>\n';
+  const startHereTag='    <script type="module" src="./start-here/host.js?v=my-day-20270101"></script>\n';
   assert.equal(html.split(startHereTag).length-1,1);
   // Reviewed extension: the COS robot opening intro (James, 17 Dec 2026).
   const introTag='      <script src="./cos-intro/intro.js?v=robot-intro-fast-20261231"></script>\n';
@@ -50,7 +50,7 @@ test('dark host preserves script bodies and URLs except reviewed extensions and 
   assert.equal(html.split('it-ticket-instructions-host.js?v=service-ticket-instructions-20261010').length-1,1);
   // Exact reviewed cache version; the PR267 diagnostics and session repairs remain intact.
   // Router bookmarks load through the same signed-in host on desktop and phone.
-  const dailyHostTags=['shelf-it-20261229']
+  const dailyHostTags=['my-day-20270101']
     .map(version=>`<script type="module" src="./it-daily-host.js?v=${version}"></script>`)
     .filter(tag=>html.includes(tag));
   assert.equal(dailyHostTags.length,1);

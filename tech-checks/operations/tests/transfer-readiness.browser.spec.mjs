@@ -56,7 +56,8 @@ for (const width of [390, 430]) test('direct Test IT phone stays in held equipme
 });
 test('desktop never probes or mounts transfers even when backend is missing',async({page})=>{
  await page.setViewportSize({width:1440,height:900});f=await mountTransfers(page,{rollout:'missing'});
- await expect(page.frameLocator('#cosITDailyFrame').getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
+ // COS opens (on My day since 1 Jan 2027), and no handoff is asked for.
+ await expect(page.frameLocator('#cosITDailyFrame').getByRole('region',{name:'My day',exact:true})).toBeVisible();
  expect(f.calls.some(c=>c.name?.startsWith('techcheck_transfer'))).toBe(false);expect(f.errors).toEqual([]);
 });
 test('schema-cache mismatch after a successful probe keeps IT handoffs disabled',async({page})=>{
@@ -85,13 +86,17 @@ test('direct linked Test IT desktop opens the shared Fleet board without probing
  await page.setViewportSize({width:1440,height:900});
  f=await mountTransfers(page,{rollout:'missing',itActor:TEST_IT});
  const frame=page.frameLocator('#cosITDailyFrame'),nav=frame.getByRole('navigation',{name:'COS Operations',exact:true});
- await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/^\.\/operations\/dist\/index\.html\?mode=fleet&v=[^#]+#fleet-dashboard$/);
- await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
- await expect(frame.getByRole('heading',{name:'Fleet Dashboard',exact:true})).toBeVisible();
+ // 1 Jan 2027: an IT sign-in opens on My day, its own list for the day; the shared Fleet board is the next button.
+ await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/^\.\/operations\/dist\/index\.html\?mode=fleet&v=[^#]+#home$/);
+ await expect(frame.getByRole('region',{name:'My day',exact:true})).toBeVisible();
  await expect(frame.locator('.company-owner')).toContainText('Test IT');
  // 7 since 23 Dec 2026: the COS Board joined a tech's menu (James: COS on Victor's phone "like mine minus
- // the owner app controls").
- await expect(nav.getByRole('button')).toHaveCount(7);
+ // the owner app controls"). 8 with My day.
+ await expect(nav.getByRole('button')).toHaveCount(8);
+ await expect(nav.getByRole('button',{name:'My day',exact:true})).toHaveAttribute('aria-current','page');
+ await nav.getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
+ await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
+ await expect(frame.getByRole('heading',{name:'Fleet Dashboard',exact:true})).toBeVisible();
  await expect(nav.getByRole('button',{name:'Fleet Dashboard',exact:true})).toHaveAttribute('aria-current','page');
  await nav.getByRole('button',{name:'Camera Health',exact:true}).click();
  await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toHaveAttribute('data-fleet-view','fleet');

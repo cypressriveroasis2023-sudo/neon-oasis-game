@@ -2,6 +2,7 @@
 // every piece of equipment documented, and only he approves. Tech Check's cos-field-jobs on the Owner's own sign-in.
 // This screen reads, approves and sends back; it writes nothing to mHelp and keeps nothing in the browser.
 import {readParentAccessToken} from './cosPowerAlarms';
+import type {ItShop} from './itDay';
 
 const URL_ = 'https://goqrnolcvqnirjmzaeyk.supabase.co/functions/v1/cos-field-jobs';
 export type Answer<T> = {ok: true; data: T} | {ok: false; error: string; status: number};
@@ -28,6 +29,13 @@ async function call<T>(body: Record<string, unknown>, fetcher: typeof fetch = fe
 export async function readFieldJobs(f?: typeof fetch, t?: string | null): Promise<FieldJob[] | null | undefined> {
   const a = await call<{jobs: FieldJob[]}>({action: 'list'}, f, t);
   return a.ok ? (Array.isArray(a.data.jobs) ? a.data.jobs : null) : [401, 403, 404].includes(a.status) ? undefined : null;
+}
+/** What Tech Check has waiting for IT (My day for IT). null = it could not be read; undefined = it is not there for this
+ * sign-in or on this server yet (an older function answers 400 or 403), which is not a failed read. */
+export async function readItShop(f?: typeof fetch, t?: string | null): Promise<ItShop | null | undefined> {
+  const a = await call<{it: ItShop}>({action: 'it_day'}, f, t);
+  if (a.ok) return a.data.it && Array.isArray(a.data.it.takeIn) ? a.data.it : null;
+  return [400, 401, 403, 404].includes(a.status) ? undefined : null;
 }
 export const fieldJobDetail = (id: string) => call<{job: FieldJob; copy: string}>({action: 'detail', id});
 export const approveFieldJob = (id: string) => call<{job: FieldJob; copy: string}>({action: 'approve', id});

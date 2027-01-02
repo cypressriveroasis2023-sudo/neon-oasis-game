@@ -51,6 +51,15 @@ export function beforeCosLookSource(name,source){
 
   // Reverse only the proposed Owner equipment shortcut presentation before checking the unchanged approved pins.
   for(const [from,to] of [
+   // My day for IT (1 Jan 2027, James: "I would like Victor to have the same look and feel when he opens his phone"): its
+   // import, Home as an IT screen named My day, and its own button on the IT phone bar. Reverted first, so the pairs below
+   // still match their exact strings. My day itself is drawn on the Fleet line, which the Dec 29 Victron pin restores whole.
+   ["import ItDay, {ItDayIcon} from './ItDay';\n",""],
+   ["(dailyOnly?['Home',...IT_DAILY_WORKSPACES]:baseFleetWorkspaces)","(dailyOnly?[...IT_DAILY_WORKSPACES]:baseFleetWorkspaces)"],
+   ["const label=(name:string)=>dailyOnly?(name==='Home'?'My day':itDailyLabel(name)):","const label=(name:string)=>dailyOnly?itDailyLabel(name):"],
+   [":<>{dailyOnly&&<button type='button' className={'cos-it-day'+(active==='Home'?' cos-approved-selected':'')} aria-current={active==='Home'?'page':undefined} onClick={()=>navigate('Home')}><ItDayIcon/><span>My day</span></button>}<ApprovedCosNavigation active={active} navigate={navigate} mobile",":<ApprovedCosNavigation active={active} navigate={navigate} mobile"],
+   ["/></>}<button type='button' aria-label='More'","/>}<button type='button' aria-label='More'"],
+   ["icon:({'Home':'home','IT Dashboard':'dashboard','Fleet Dashboard':'map',","icon:({'IT Dashboard':'dashboard','Fleet Dashboard':'map',"],
    // COS on a tech's phone (23 Dec 2026, James: "i want cos to show up on victors account like mine minus the
    // owner app controls"): the capability filter on the phone navigation, and the hard-coded IT phone bar it
    // takes the place of. Reverted first, so the Ask Vision pair below still matches its exact string.

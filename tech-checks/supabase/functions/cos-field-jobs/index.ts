@@ -5,7 +5,7 @@
 // schedule through Operations cos-route-read, and photo files in the Operations Manager's Google Drive, folder
 // "COS Job Photos". It writes nothing to mHelp, sends no text or email, and never touches a camera.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { isId, type AskRow, type DayRaw, type JobRow, type StepRow } from './rules.ts';
+import { isId, type AskRow, type DayRaw, type ItRaw, type JobRow, type StepRow } from './rules.ts';
 import { handle, type Out, type Store, type Who } from './jobs.ts';
 import type { Unit } from './route.ts';
 
@@ -51,6 +51,7 @@ function storeOf(db: Db): Store {
     steps: async ids => ids.length ? must(await db.from('cos_field_job_steps').select('job_id, key, state, at, reason, note, value, photos').in('job_id', ids).limit(4000)) as StepRow[] : [],
     putStep: async row => { must(await db.from('cos_field_job_steps').upsert(row, { onConflict: 'job_id,key' })); },
     units: async () => { const d = must(await db.rpc('cos_route_units_v1')); return Array.isArray(d) ? d as Unit[] : []; },
+    itDay: async () => { const d = must(await db.rpc('cos_it_day_v1')) as ItRaw | null; if (!d || !Array.isArray(d.take_in)) throw new Error('it day'); return d; },
     day: async (tech, day) => { const d = must(await db.rpc('cos_my_day_v1', { p_tech: tech, p_day: day })) as DayRaw | null; if (!d || !Array.isArray(d.take_in) || !Array.isArray(d.returned)) throw new Error('day'); return d; },
     // Before the asks table is there the jobs still read: no asks, rather than no jobs.
     asks: async ids => { if (!ids.length) return []; const r = await db.from('cos_field_job_asks').select('id, job_id, kind, text, by_id, at, answer, answered_at').in('job_id', ids).limit(2000); return r.error ? [] : r.data as AskRow[]; },

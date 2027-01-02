@@ -32,6 +32,8 @@ for(const kind of ['owner','verified-it','daily-it'])test(kind+' troubleshooting
  // 31 Dec 2026: the Owner's first screen is Home, so this test of Fleet opens the app the way a Fleet link does.
  await page.goto('/diagnostics-host'+(kind==='owner'?'?fleetDashboard=1':''));if(kind==='verified-it')await page.getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
  const app=page.frameLocator('iframe');
+ // 1 Jan 2027: an IT sign-in opens on My day, its own list for the day; the Fleet board is the next button in its menu.
+ if(kind==='daily-it')await app.getByRole('navigation',{name:'COS Operations',exact:true}).getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
  const primary=app.getByRole('region',{name:'Fleet units in view',exact:true});
  await expect(primary.locator('[data-product-id="1001"]')).toContainText('Helios 1');
  await primary.locator('[data-product-id="1001"]').getByRole('button',{name:'Open Helios 1 Product 1001',exact:true}).click();

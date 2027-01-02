@@ -10,6 +10,8 @@ const dayWords = day => new Date(day + 'T12:00:00Z').toLocaleDateString('en-US',
 const money = n => '$' + Number(n).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 
 const S = {role: '', name: '', tab: 'jobs', jobs: [], pos: [], open: null, drafts: {}, po: {vendor: '', what: '', amount_limit: '', unit: ''}, busy: false, done: false};
+// Opened from My day's "Ask for a PO" (1 Jan 2027): start on the PO tab.
+if (new URLSearchParams(location.search).get('tab') === 'pos') S.tab = 'pos';
 
 async function api(body) {
   const {data} = await client.auth.getSession();

@@ -7,7 +7,7 @@ const asset=name=>readFileSync(new URL('../../'+name,import.meta.url));
 const J=(o)=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1',tech_id:'t',title:'Spotter 900 recorder',problem:'No playback since Monday',do_today:'Check the drive and the recorder login',unit:'SPOTTER 900',status:'open',created_at:'2026-12-22T15:00:00Z',closed_at:null,
   last:{id:'r0',job_id:'x',day:'2026-12-22',result:'not_done',did:'Drive is failing',left_text:'Swap the drive',need_manager:true,need_text:'A drive',help_answered_at:'2026-12-22T23:00:00Z',help_answer:'PO approved, pick it up'},today:null,missed:false,carried:true,helpOpen:null,...o});
 
-async function mount(page,{role='it',jobs=[J({}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',title:'Helios 900 zone',problem:'',unit:'',last:null,carried:false,missed:false})],pos=[],signedIn=true}={}){
+async function mount(page,{role='it',jobs=[J({}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',title:'Helios 900 zone',problem:'',unit:'',last:null,carried:false,missed:false})],pos=[],signedIn=true,query=''}={}){
   const state={errors:[],calls:[],jobs,pos};
   page.on('pageerror',e=>state.errors.push(e.message));
   await page.route('**/*',async route=>{
@@ -33,7 +33,7 @@ async function mount(page,{role='it',jobs=[J({}),J({id:'aaaaaaaa-aaaa-4aaa-8aaa-
     if(b.action==='po_cancel'){state.pos=state.pos.map(p=>p.id===b.id?{...p,status:'cancelled'}:p);return route.fulfill({headers,json:{ok:true}});}
     return route.fulfill({status:400,headers,json:{ok:false,error:'not in this test'}});
   });
-  await page.goto(origin+'/tc/my-work.html');
+  await page.goto(origin+'/tc/my-work.html'+query);
   return state;
 }
 const fits=async page=>{const g=await page.evaluate(()=>({w:document.documentElement.clientWidth,s:document.documentElement.scrollWidth}));expect(g.s).toBeLessThanOrEqual(g.w+1);};
@@ -113,6 +113,22 @@ test('a Service tech asks for a PO and sees the number once it is approved',asyn
   await expect(page.locator('[data-po]').filter({hasText:'Cancelled'})).toHaveCount(1);
   expect(state.calls.some(c=>c.action==='jobs')).toBe(false);
   expect(state.errors).toEqual([]);
+});
+
+test('a link that asks for POs opens an IT tech on the PO form; without it the page opens on his jobs',async({page})=>{
+  // My day's "Ask for a PO" button opens my-work.html?tab=pos (1 Jan 2027).
+  const state=await mount(page,{query:'?tab=pos'});
+  await expect(page.locator('#tabPos')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#tabJobs')).toHaveAttribute('aria-pressed','false');
+  await expect(page.locator('#pos')).toBeVisible();await expect(page.locator('#jobs')).toBeHidden();
+  await expect(page.getByRole('heading',{name:'My PO requests'})).toBeVisible();
+  await page.locator('#tabJobs').click();
+  await expect(page.locator('#jobs')).toBeVisible();await expect(page.locator('#pos')).toBeHidden();
+  expect(state.errors).toEqual([]);
+  const plain=await mount(page,{});
+  await expect(page.locator('#tabJobs')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#jobs')).toBeVisible();await expect(page.locator('#pos')).toBeHidden();
+  expect(plain.errors).toEqual([]);
 });
 
 test('without a sign-in the page shows nothing and says where to sign in',async({page})=>{

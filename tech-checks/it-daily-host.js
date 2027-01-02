@@ -7,6 +7,9 @@ import {setFieldMapDisplay} from './field-map-display-host.js';
 window.COS_IT_DAILY_ONLY = IT_DAILY_ONLY;
 const context = () => window.TechCheckContext;
 let disposeTransfer = null, phoneBoard = false, routerLaunch = false;
+// Where the next COS frame opens. An IT sign-in opens on My day (James Martin, 1 Jan 2027: "when he opens his phone ...
+// it shows right away"), and so does Back to COS from the Tech Check tiles; the Fleet map button opens the map, as it says.
+let landing = '#fleet-dashboard', backHome = false;
 let root = null, frame = null, scopeKey = '', revision = 0, authObserved = false;
 let fitScheduled = false;
 let boardLoadTimer = null;
@@ -127,8 +130,10 @@ function phoneNavigation(value,generation){
   for(const [label,board] of [['Check out / check in',false],['Fleet map & troubleshooting',true]]){
     const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.cosItView=board?'fleet':'handoffs';button.setAttribute('aria-pressed',String(!handoffView(value)===board));
     button.onclick=()=>{
+      const home=backHome;backHome=false;
       if(generation!==revision||key(scope())!==key(value)||board===!handoffView(value))return;
       if(root.querySelector('form')){let note=root.querySelector('[data-daily-switch-note]');if(!note){note=document.createElement('p');note.dataset.dailySwitchNote='';note.setAttribute('role','status');nav.after(note);}note.textContent='Finish or close the current handoff form before switching views.';return;}
+      if(board)landing=home&&value.role==='it'?'#home':'#fleet-dashboard';
       phoneBoard=board;deskHandoff=!board;clearFrame();root.replaceChildren();void open(value,++revision);
     };nav.append(button);
   }
@@ -178,7 +183,7 @@ async function open(value, generation, handoffFailure = null) {
   }
   frame = document.createElement('iframe'); frame.id='cosITDailyFrame'; frame.title=routerLaunch?'InHand Routers':'Fleet Dashboard and Camera Health';
   frame.allow='geolocation; fullscreen'; frame.allowFullscreen=true; frame.referrerPolicy='same-origin';
-  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=alerts-20261216'+(routerLaunch?'#inhand-routers':'#fleet-dashboard');
+  frame.src='./operations/dist/index.html?mode='+(value.role==='it'?'fleet':'it-daily')+'&v=alerts-20261216'+(routerLaunch?'#inhand-routers':landing);
   const board=document.createElement('section');board.className='cos-it-board-loading';board.style.position='relative';board.setAttribute('aria-busy','true');
   const pending=document.createElement('section');pending.className='cos-it-daily-status';pending.style.cssText='position:absolute;inset:0;z-index:1;margin:0;min-height:180px';
   const heading=document.createElement('h1');heading.textContent=routerLaunch?'InHand Routers':'Camera Health and Fleet Map';
@@ -249,6 +254,7 @@ function present() {
   routerLaunch=value.role==='it' && new URLSearchParams(location.search).get('routerView')==='1';
   const handoffLaunch=!routerLaunch && value.role==='it' && new URLSearchParams(location.search).get('techCheck')==='1';
   revision++;scopeKey=next;phoneBoard=routerLaunch||(value.role==='it'&&!handoffLaunch);deskHandoff=handoffLaunch;clearFrame();
+  landing=value.role==='it'?'#home':'#fleet-dashboard';backHome=false;
   status(routerLaunch?'Opening InHand Routers…':handoffView(value)?'Opening equipment Check Out / Check In…':'Opening Camera Health and Fleet Map…');
   void open(value,revision);
 }
@@ -281,6 +287,9 @@ if (IT_DAILY_ONLY) {
     else if(data?.type==='COS_OPERATIONS_NAVIGATE' && data.route==='it' && current()) {phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);}
     // Only Camera Health and sign-out leave this page; 'it' only switches the view inside it.
   });
+  // "COS" on the Tech Check tiles (start-here/host.js) says so just before it presses the board button: that way back
+  // is to My day. The note lasts for that one press only, so the map button pressed by itself still opens the map.
+  window.addEventListener('cos:it-back-to-cos',()=>{backHome=true;setTimeout(()=>{backHome=false;},0);});
   // IT's Shelf tab on its COS opens a New install or Swap on IT's own desk (start-here/owner-shelf.js asks for it).
   window.addEventListener('cos:it-open-desk',()=>{const value=scope();if(!value||!root)return;phoneBoard=false;deskHandoff=true;clearFrame();root.replaceChildren();void open(value,++revision);window.scrollTo?.(0,0);});
   let scheduled=false;

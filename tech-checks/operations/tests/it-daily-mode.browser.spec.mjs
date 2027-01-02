@@ -149,8 +149,17 @@ async function mount(page, options = {}) {
 const desktop = page => page.setViewportSize({width:1200,height:840});
 const phone = page => page.setViewportSize({width:390,height:844});
 const options = extra => ({deepLink:'',fieldDiagnostics:true,...extra});
+// An IT sign-in opens on My day (James Martin, 1 Jan 2027). The Fleet board sits behind it, one tap away, and it is
+// what these tests are about, so they step past My day first. tests/it-day.browser.spec.mjs covers My day itself.
+// The host can open its frame a second time while a sign-in settles, and each frame starts on My day, so this keeps
+// stepping past it until the board is on the screen.
 async function readyFleet(frame) {
-  await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
+  await expect(async()=>{
+    await frame.locator('body').evaluate(()=>{
+      if(/operations\/dist\/index\.html$/.test(location.pathname)&&location.hash==='#home')location.hash='#fleet-dashboard';
+    },null,{timeout:2000}).catch(()=>{});
+    await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible({timeout:2000});
+  }).toPass({timeout:10000});
   await expect(frame.locator('.cos-fleet-map-canvas')).toBeVisible();
   await expect(frame.getByRole('region',{name:'IT daily dashboard',exact:true})).toHaveCount(0);
 }
@@ -185,8 +194,9 @@ async function scopedMenu(frame) {
   // which are management. The board is "COS Board" here, the longer name this
   // menu uses throughout ("Victron Power", "2027 Unit Tracker"); the phone bar
   // says "Boards", the same word the owner's bar uses.
-  await expect(nav.getByRole('button')).toHaveCount(7);
-  for(const name of ['Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
+  // My day comes first (1 Jan 2027): the tech's own list for the day.
+  await expect(nav.getByRole('button')).toHaveCount(8);
+  for(const name of ['My day','Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toBeVisible();
   for(const name of ['IT Dashboard','MHelp','Team','Dispatch','Owner Tasks','Today'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(0);
   return {menu,nav};
 }
@@ -428,28 +438,49 @@ test('phone IT exposes only held check-in/check-out when rollout is unavailable'
   expect(state.calls.every(call=>call.method==='GET')).toBe(true);
 });
 
-test('Test IT phone opens on COS full screen, reaches the handoff desk from Tech Check and comes back',async({page})=>{
+test('Test IT phone opens on My day full screen, reaches the handoff desk from Tech Check and comes back',async({page})=>{
   await phone(page);
   const {frame,state}=await mount(page,options({testIT:true}));
   // James, 23 Dec 2026: "I want cos to show up on victors account like mine". COS first, filling the phone.
-  await readyFleet(frame);
-  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
+  // James, 1 Jan 2027: it opens on his list for the day, "and it shows right away". The Fleet board is one tap away.
+  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#home$/);
+  await expect(frame.getByRole('region',{name:'My day',exact:true})).toBeVisible();
   await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);
   const box=await page.locator('#cosITDailyFrame').boundingBox();
   expect([Math.round(box.x),Math.round(box.y),Math.round(box.width),Math.round(box.height)]).toEqual([0,0,390,844]);
-  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();
-  // The Owner's bar, minus the Owner's screens.
+  // The Owner's bar, minus the Owner's screens, with My day first.
   const bar=frame.getByRole('navigation',{name:'Mobile Operations navigation'});
-  await expect(bar.getByRole('button')).toHaveText(['Vision','Fleet','Boards','Tech Check','Power','More']);
+  await expect(bar.getByRole('button')).toHaveText(['My day','Vision','Fleet','Boards','Tech Check','Power','More']);
+  await bar.getByRole('button',{name:'Fleet',exact:true}).click();
+  await expect.poll(()=>frame.locator('body').evaluate(()=>location.hash)).toBe('#fleet-dashboard');
+  await readyFleet(frame);
+  await expect(frame.getByRole('searchbox',{name:'Search units, customers, sites or addresses'})).toBeVisible();
   const nav=page.getByRole('navigation',{name:'IT daily views'});
   await expect(nav).toBeHidden();
   await toTechCheck(page,frame);
   await expect(page.locator('body')).not.toHaveClass(/cos-it-board-full/);
   await expect(nav.getByRole('button',{name:'Check out / check in',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.getByRole('button',{name:'Check In / Return',exact:true})).toBeDisabled();
+  // The button says the map, so it opens the map.
   await nav.getByRole('button',{name:'Fleet map & troubleshooting',exact:true}).click();
+  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
   await readyFleet(frame);
   await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);
+  // "COS" on the Tech Check tiles (start-here/host.js) says so and presses the same button in one go: that way back is
+  // to My day. The note lasts for that one press, so the map button pressed by itself afterwards opens the map again.
+  await toTechCheck(page,frame);
+  const backToCos=()=>page.evaluate(()=>{window.dispatchEvent(new CustomEvent('cos:it-back-to-cos'));document.querySelector('#cosITDailyHost [data-cos-it-view="fleet"]').click();});
+  await backToCos();
+  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#home$/);
+  await expect(frame.getByRole('region',{name:'My day',exact:true})).toBeVisible();
+  await expect(page.locator('body')).toHaveClass(/cos-it-board-full/);
+  // A note that was never used does not wait for the next press.
+  await toTechCheck(page,frame);
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('cos:it-back-to-cos')));
+  await page.waitForTimeout(50);
+  await nav.getByRole('button',{name:'Fleet map & troubleshooting',exact:true}).click();
+  await expect(page.locator('#cosITDailyFrame')).toHaveAttribute('src',/mode=fleet.*#fleet-dashboard$/);
+  await readyFleet(frame);
   await assertReadBoundary(page,state);
 });
 

@@ -8,6 +8,7 @@ type Api = { fleetSource?:(source:'health'|'fieldMap',force?:boolean)=>Promise<a
 export function AreaIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     dashboard: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+    home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
     camera: 'M3 7h12v10H3z M15 10l6-3v10l-6-3',
     router: 'M3 14h18v6H3z M7 14V8 M17 14V8 M7 17h.01 M11 17h.01 M8 5a6 6 0 0 1 8 0 M5 2a10 10 0 0 1 14 0',
     power: 'M13 2L4 14h7l-1 8 10-13h-7z',

@@ -214,6 +214,54 @@ export function dayView(raw: DayRaw | null, jobs: JobView[]) {
     takeIn: raw.take_in.map(t => ({ what: t.what || 'Equipment', from: t.from || 'IT', time: clock(t.at), why: WHY[t.why] ?? '' })), bringBack: back };
 }
 
+/** What Tech Check has waiting for IT (public.cos_it_day_v1), as Victor's screen shows it. Read only; nothing is guessed:
+ * every line is a record a tech or IT saved. */
+export type ItRaw = {
+  take_in: { id: string; family: string | null; tag: string | null; from: string | null; at: string; used: string | null; note: string | null; review: boolean }[];
+  unsigned: { what: string | null; to: string | null; at: string; why: string | null }[];
+  differences: { what: string | null; to: string | null; at: string }[];
+  trucks: { tech: string; type: string; used: boolean; ready: number }[];
+  shelf: { family: string; ready: number }[] | null;
+  /** How many of each kind the shelf wants (at least 2, or one per Service tech). Older answers do not carry it. */
+  want?: number | null;
+  not_ready: { family: string | null; tag: string | null; needs: unknown; note: string | null; at: string }[];
+  repairs: { family: string | null; tag: string | null; since: string; problem: string | null; from: string | null }[];
+  asks: { id: string; job: string; text: string; at: string; tech: string | null; site: string | null; ticket: string | null }[];
+};
+/** The shelf is low on a kind when fewer are ready than it wants: never fewer than this, and one per Service tech
+ * (the shelf page's own rule, start-here/shelf.js LEAST / shelfWant; the database counts the techs and sends `want`). */
+export const SHELF_LEAST = 2;
+const SENT_FOR: Record<string, string> = { truck_replenishment: 'for the truck', installation: 'for an install', swap: 'for a swap' };
+/** "Wed 2:51 PM" in Central time; today's is just the time. */
+export function dayClock(iso: string | null | undefined, now: number): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return '';
+  const same = centralDay(Date.parse(iso)) === centralDay(now);
+  return (same ? '' : new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short' }).format(new Date(iso)) + ' ') + clock(iso);
+}
+/** Whole Central days between a saved time and now: 0 = today. */
+export function daysSince(iso: string | null | undefined, now: number): number {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return 0;
+  return Math.max(0, Math.round((Date.parse(centralDay(now) + 'T12:00:00Z') - Date.parse(centralDay(Date.parse(iso)) + 'T12:00:00Z')) / 86400000));
+}
+const famTag = (family: string | null | undefined, tag: string | null | undefined) => [family, tag].map(x => String(x ?? '').trim()).filter(Boolean).join(' ') || 'Equipment';
+export function itView(raw: ItRaw, now: number) {
+  const list = <T,>(x: T[] | null | undefined): T[] => Array.isArray(x) ? x : [];
+  const shelf = list(raw.shelf).map(s => ({ family: s.family, ready: Number(s.ready) || 0 }));
+  const want = Math.max(SHELF_LEAST, Math.floor(Number(raw.want)) || 0);
+  return {
+    takeIn: list(raw.take_in).map(r => ({ id: r.id, what: famTag(r.family, r.tag), from: r.from || 'A tech', when: dayClock(r.at, now), days: daysSince(r.at, now),
+      swap: r.used ? 'Swapped in ' + r.used : '', note: r.note || '', review: r.review === true })),
+    unsigned: list(raw.unsigned).map(t => ({ what: t.what || 'Equipment', to: t.to || 'Service', when: dayClock(t.at, now), days: daysSince(t.at, now), why: SENT_FOR[t.why ?? ''] ?? '' })),
+    differences: list(raw.differences).map(t => ({ what: t.what || 'Equipment', to: t.to || 'Service', when: dayClock(t.at, now) })),
+    trucks: list(raw.trucks).map(t => ({ tech: t.tech, type: t.type, why: t.used ? 'the last one was used on a job' : 'that spot on the truck is empty', ready: Number(t.ready) || 0 })),
+    shelf, shelfWant: want, shelfLow: shelf.filter(s => s.ready < want).map(s => ({ ...s, want })),
+    notReady: list(raw.not_ready).map(w => ({ what: famTag(w.family, w.tag), needs: (Array.isArray(w.needs) ? w.needs : []).filter((n): n is string => typeof n === 'string').join(', '), note: w.note || '', when: dayClock(w.at, now) })),
+    repairs: list(raw.repairs).map(q => ({ what: famTag(q.family, q.tag), problem: q.problem || '', from: q.from || '', when: dayClock(q.since, now), days: daysSince(q.since, now) })),
+    asks: list(raw.asks).map(a => ({ id: a.id, job: a.job, text: a.text, tech: a.tech || 'A tech', site: a.site || '', ticket: a.ticket || '', when: dayClock(a.at, now) })),
+  };
+}
+export type ItView = ReturnType<typeof itView>;
+
 /** What James pastes into the mHelp ticket after he approves: only what was saved, with the times. */
 export function mhelpNote(v: JobView, approver: string, now: number): string {
   const e = v.equipment, lines = [`COS close-out, ${v.kindWord} ticket #${v.ticket}, ${v.site}.`,
