@@ -1,6 +1,6 @@
 // Field jobs: the actions, over a store and two outside doors handed in (index.ts gives the real ones, the tests small
 // fakes). Who may do what: a Service tech who is switched on works his own jobs; only the Owner approves or sends back.
-import { centralDay, checkAsk, checkDone, checkSkip, dayView, isId, isPickup, jobFromRoute, jobView, jpegBytes, mhelpNote, otherLine, NOTE_MAX, type AskRow, type DayRaw, type JobRow, type Photo, type Role, type StepRow } from './rules.ts';
+import { centralDay, checkAsk, checkDone, checkSkip, dayView, isId, isPickup, itView, jobFromRoute, jobView, jpegBytes, mhelpNote, otherLine, NOTE_MAX, type AskRow, type DayRaw, type ItRaw, type JobRow, type Photo, type Role, type StepRow } from './rules.ts';
 import { jobsFor, type Job as RouteJob, type Unit } from './route.ts';
 
 export type Who = { id: string; role: Role; name: string };
@@ -22,6 +22,8 @@ export type Store = {
   units(): Promise<Unit[]>;
   /** What Tech Check knows about the tech's day (public.cos_my_day_v1). Throws when it cannot be read. */
   day(tech: string, day: string): Promise<DayRaw>;
+  /** What Tech Check has waiting for IT right now (public.cos_it_day_v1). Throws when it cannot be read. */
+  itDay(): Promise<ItRaw>;
   asks(ids: string[]): Promise<AskRow[]>;
   addAsk(row: { job_id: string; kind: string; text: string; by_id: string; at: string }): Promise<void>;
   /** Saves the Owner's answer on an ask nobody has answered. False = it was already answered. */
@@ -88,6 +90,12 @@ const view = async (store: Store, id: string) => { const j = await store.job(id)
 export async function handle(store: Store, out: Out, who: Who, b: Record<string, unknown>, now = Date.now()): Promise<{ status: number; body: Record<string, unknown> }> {
   const action = String(b.action ?? ''), at = new Date(now).toISOString();
   if (action === 'mine') return mine(store, out, who, now);
+  // My day for IT: what the shop has waiting for it. Read only. The Owner may read it too (his Home says what is for Victor).
+  if (action === 'it_day') {
+    if (who.role !== 'it' && who.role !== 'owner') return fail('This list is for IT.', 403);
+    try { return good({ day: centralDay(now), name: who.name, role: who.role, it: itView(await store.itDay(), now) }); }
+    catch { return fail('The shop list could not be read. Try again.', 503); }
+  }
 
   // ---------------------------------------------------------------- the Owner
   if (['list', 'detail', 'approve', 'send_back', 'ask_answer'].includes(action)) {

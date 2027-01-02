@@ -12,7 +12,9 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} opens Fleet first
  if(mobile&&it)await app.getByRole('button',{name:'More',exact:true}).click();
  // 31 Dec 2026: the Owner's tabs are the tray across the top at every width; IT keeps the side menu.
  const nav=app.getByRole('navigation',{name:it?'COS Operations':'COS tray',exact:true});
- if(it)await expect(nav.getByRole('button').first()).toHaveText('Fleet Dashboard');
+ // 1 Jan 2027: My day is the first button in a tech's menu. With no route asked for, the app itself still opens Fleet
+ // (the Tech Check page is what opens a tech on My day).
+ if(it){await expect(nav.getByRole('button').first()).toHaveText('My day');await expect(nav.getByRole('button').nth(1)).toHaveText('Fleet Dashboard');}
  else{
   // The approved Owner Vision shortcut precedes Fleet; Fleet remains the default workspace.
   // Home (the manager view) is the first tab; with no route asked for, the app itself still opens Fleet.
@@ -23,7 +25,8 @@ for(const it of [false,true])test(`${it?'Verified IT':'Owner'} opens Fleet first
  if(it){
   // 7 since 23 Dec 2026: the COS Board joined a tech's menu as "COS Board" (James: COS on Victor's
   // phone "like mine minus the owner app controls"). Fleet still opens first.
-  await expect(nav.getByRole('button')).toHaveCount(7);
+  // 8 since 1 Jan 2027: My day.
+  await expect(nav.getByRole('button')).toHaveCount(8);
   // The old IT dashboard is gone: there is one shell, and Fleet opens first.
   await expect(nav.getByRole('button',{name:'IT Dashboard',exact:true})).toHaveCount(0);
   for(const name of ['COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check'])await expect(nav.getByRole('button',{name,exact:true})).toHaveCount(1);

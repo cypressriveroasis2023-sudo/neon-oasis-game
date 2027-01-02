@@ -1,0 +1,28 @@
+/* My day for IT (ItDay.tsx; James Martin, 1 Jan 2027: "I would like Victor to have the same look and feel when he opens
+   his phone"). The look is the Home look in cosRedGold.css; this file holds only what that sheet does not have, and the
+   IT sign-in's own menu and phone bar in the same black and gold (they were still navy with many-coloured tiles).
+   Gold = yours to act on, red = left over or down, green = done or ready. Looks only. */
+
+/* ---- My day ---- */
+/* The older page header is not drawn over My day: the banner says what the page is. */
+html[data-cos-home] #root#root#root#root .operations-shell.cos-it-shell .command-page-header{display:none!important}
+html #root#root#root#root .operations-shell.cos-it-shell .crg-itday{padding-top:6px}
+html #root#root#root#root .operations-shell .crg-itday .crg-card{box-shadow:inset 4px 0 0 var(--crg-gold)}
+html #root#root#root#root .operations-shell .crg-itday .crg-card.crg-it-late{box-shadow:inset 4px 0 0 var(--crg-red)}
+html #root#root#root#root .operations-shell .crg-itday .crg-card.crg-it-late .crg-pill{border-color:var(--crg-down);color:var(--crg-down)}
+html #root#root#root#root .operations-shell .crg-itday .crg-it-clear{padding:22px 18px;font-size:17px;color:#fff;border-style:solid;border-color:rgba(62,207,142,.35);background:linear-gradient(180deg,#0c1f17,#07110d)}
+html #root#root#root#root .operations-shell .crg-itday .crg-it-ask{border-color:var(--crg-gold)}
+html #root#root#root#root .operations-shell .crg-itday .crg-fact b{min-width:74px}
+
+/* ---- An IT sign-in's menu and phone bar: black and gold (the Owner's tray already is) ---- */
+html #root#root#root#root .operations-shell.cos-it-shell .operations-bottom-nav{background:#000!important;border-top:1px solid var(--crg-hair)!important;box-shadow:0 -1px 12px -4px rgba(227,38,45,.45)!important}
+html #root#root#root#root .operations-shell.cos-it-shell :is(.operations-area-nav,.operations-bottom-nav)>button{--tone:#e2b544;color:#f4f1e8!important}
+html #root#root#root#root .operations-shell.cos-it-shell .operations-open-menu{background:#0d0d0d!important;border:1px solid var(--crg-hair)!important;color:#fff!important}
+html #root#root#root#root .operations-shell.cos-it-shell .company-breadcrumb{color:#f4f1e8!important}
+/* My day's own button on the phone bar: first, and lit like the others when it is the page. */
+html #root#root#root#root .operations-shell.cos-it-shell .operations-bottom-nav>button.cos-it-day svg{fill:none}
+html #root#root#root#root .operations-shell.cos-it-shell .company-owner>span{background:#1d1806!important;border:1px solid var(--crg-hair)!important;color:var(--crg-gold-l)!important}
+@media (max-width:760px){html #root#root#root#root .operations-shell.cos-it-shell .operations-bottom-nav>button{letter-spacing:0!important}}
+/* The shelf line: green when that kind is stocked, gold when it is yours to fill. */
+html #root#root#root#root .operations-shell .crg-itday .crg-fact.crg-fact-ok b{color:var(--crg-green)!important}
+html #root#root#root#root .operations-shell .crg-itday .crg-fact.crg-fact-bad b{color:var(--crg-gold-l)!important}

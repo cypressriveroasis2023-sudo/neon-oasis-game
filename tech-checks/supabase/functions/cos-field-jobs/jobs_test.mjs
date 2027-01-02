@@ -177,3 +177,39 @@ test('asking on a job: the tech asks, only the Owner answers, and the answer sho
   await no(w.call(OWNER, { action: 'ask_answer', id, ask, answer: 'Again' }), 409, /already answered/);
   assert.equal((await ok(w.call(OWNER, { action: 'list' }))).jobs[0].asks.length, 2);
 });
+
+test('My day for IT: what the shop has waiting, in plain words, for IT and the Owner only', async () => {
+  const it = {
+    take_in: [{ id: U(50), family: 'Spotter', tag: '901', from: 'Alex Tech', at: '2027-01-02T20:51:00Z', used: null, note: 'All good', review: false },
+      { id: U(51), family: 'Solar Spotter', tag: '905', from: 'Other Tech', at: '2027-01-04T15:02:00Z', used: 'Spotter 903', note: null, review: true }],
+    unsigned: [{ what: 'Spotter 250', to: 'Alex Tech', at: '2027-01-04T12:40:00Z', why: 'truck_replenishment' }],
+    differences: [{ what: 'Ranger 902', to: 'Other Tech', at: '2027-01-04T13:00:00Z' }],
+    trucks: [{ tech: 'Other Tech', type: 'Solar Spotter', used: true, ready: 1 }, { tech: 'Other Tech', type: 'Sniper', used: false, ready: 0 }],
+    shelf: [{ family: 'Sniper', ready: 0 }, { family: 'Ranger', ready: 5 }, { family: 'Spotter', ready: 2 }, { family: 'Solar Spotter', ready: 1 }],
+    not_ready: [{ family: 'Spotter', tag: '253', needs: ['SD card', 'SIM card', 7], note: 'Cams 1, 3', at: '2027-01-03T16:00:00Z' }],
+    repairs: [{ family: 'Spotter', tag: '260', since: '2026-12-30T16:00:00Z', problem: 'Camera 2 has no picture', from: 'Alex Tech' }],
+    asks: [{ id: U(60), job: U(61), text: 'I need two ratchet straps', at: '2027-01-04T17:00:00Z', tech: 'Alex Tech', site: 'Synthetic Water Plant', ticket: '90001' }],
+  };
+  const w = world({ it });
+  await no(w.call(TECH, { action: 'it_day' }), 403, /for IT/);
+  for (const who of [IT, OWNER]) {
+    const b = await ok(w.call(who, { action: 'it_day' }));
+    assert.equal(b.day, '2027-01-04');
+    assert.deepEqual(b.it.takeIn.map(r => [r.what, r.from, r.when, r.days, r.swap, r.review]), [['Spotter 901', 'Alex Tech', 'Sat 2:51 PM', 2, '', false], ['Solar Spotter 905', 'Other Tech', '9:02 AM', 0, 'Swapped in Spotter 903', true]]);
+    assert.deepEqual(b.it.unsigned, [{ what: 'Spotter 250', to: 'Alex Tech', when: '6:40 AM', days: 0, why: 'for the truck' }]);
+    assert.deepEqual(b.it.differences, [{ what: 'Ranger 902', to: 'Other Tech', when: '7:00 AM' }]);
+    assert.deepEqual(b.it.trucks.map(t => [t.tech, t.type, t.why, t.ready]), [['Other Tech', 'Solar Spotter', 'the last one was used on a job', 1], ['Other Tech', 'Sniper', 'that spot on the truck is empty', 0]]);
+    assert.deepEqual(b.it.shelfLow.map(s => [s.family, s.ready, s.want]), [['Sniper', 0, 2], ['Solar Spotter', 1, 2]]);
+    assert.equal(b.it.shelfWant, 2);
+    assert.deepEqual(b.it.notReady, [{ what: 'Spotter 253', needs: 'SD card, SIM card', note: 'Cams 1, 3', when: 'Sun 10:00 AM' }]);
+    assert.deepEqual(b.it.repairs, [{ what: 'Spotter 260', problem: 'Camera 2 has no picture', from: 'Alex Tech', when: 'Wed 10:00 AM', days: 5 }]);
+    assert.deepEqual(b.it.asks.map(a => [a.tech, a.site, a.ticket, a.text, a.when]), [['Alex Tech', 'Synthetic Water Plant', '90001', 'I need two ratchet straps', '11:00 AM']]);
+  }
+  // With three Service techs the shelf wants three of each kind, so two ready Spotters is low too. A count that is
+  // missing or makes no sense is read as the least the shelf ever wants.
+  const three = (await ok(world({ it: { ...it, want: 3 } }).call(IT, { action: 'it_day' }))).it;
+  assert.deepEqual([three.shelfWant, three.shelfLow.map(s => [s.family, s.ready, s.want])], [3, [['Sniper', 0, 3], ['Spotter', 2, 3], ['Solar Spotter', 1, 3]]]);
+  for (const want of [undefined, null, 0, 1, -4, 'x']) assert.equal((await ok(world({ it: { ...it, want } }).call(IT, { action: 'it_day' }))).it.shelfWant, 2);
+  // A shop list that cannot be read is said so, never shown as "nothing waiting".
+  await no(world().call(IT, { action: 'it_day' }), 503, /could not be read/);
+});

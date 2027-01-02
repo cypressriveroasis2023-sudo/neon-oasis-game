@@ -60,7 +60,8 @@ test('restricted IT keeps its approved equipment destinations and never exposes 
  // IT sees every stand and camera, so its destinations are the equipment ones, and since 23 Dec 2026
  // the COS Board as well (James: COS on Victor's phone "like mine minus the owner app controls").
  // The restriction is on management and on record authority, not on equipment or the board.
- await expect(app.getByRole('navigation',{name:'COS Operations',exact:true}).getByRole('button')).toHaveText(['Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check']);
+ // 1 Jan 2027: My day comes first, the tech's own list for the day (James: "they can see what they need to do").
+ await expect(app.getByRole('navigation',{name:'COS Operations',exact:true}).getByRole('button')).toHaveText(['My day','Fleet Dashboard','COS Board','Camera Health','InHand Routers','Victron Power','2027 Unit Tracker','Tech Check']);
  if(mobile)await menu(app).getByRole('button',{name:/Close menu/}).click();safe(state);
 });
 

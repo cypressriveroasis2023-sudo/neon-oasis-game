@@ -304,7 +304,8 @@ function panelFor(s) {
   if (s.role === 'it' && isPhoneSurface()) {
     const cos = node('button', 'COS', 'sh-cos'); cos.type = 'button'; cos.dataset.shCos = ''; cos.prepend(cosIcon('map'));
     cos.setAttribute('aria-label', 'Back to COS');
-    cos.onclick = () => click('#cosITDailyHost [data-cos-it-view="fleet"]');
+    // Back to COS is back to My day, where the tech's list is (1 Jan 2027); the Fleet map button itself still opens the map.
+    cos.onclick = () => { window.dispatchEvent(new CustomEvent('cos:it-back-to-cos')); click('#cosITDailyHost [data-cos-it-view="fleet"]'); };
     head.append(cos);
   }
   // Service opens on Tech Check, and a switch on top opens COS (James, 31 Dec 2026: "i want it to open tech check first

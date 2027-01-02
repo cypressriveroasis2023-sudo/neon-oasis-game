@@ -10,9 +10,13 @@ async function fillUnit(page,tag='001',sim='00123456789012345670'){
 test('desktop IT opens Fleet Map, Camera Health and the COS Board; the owner screens stay denied',async({page},info)=>{
  await page.setViewportSize({width:1440,height:900});f=await mountTransfers(page);
  const frame=page.frameLocator('#cosITDailyFrame');
- await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
  const nav=frame.locator('nav[aria-label="COS Operations"]');
- await expect(nav.getByRole('button')).toHaveCount(7);
+ // 1 Jan 2027: an IT sign-in opens on My day, its own list for the day; the Fleet board is the next button.
+ await expect(frame.getByRole('region',{name:'My day',exact:true})).toBeVisible();
+ await expect(nav.getByRole('button')).toHaveCount(8);
+ await expect(nav.getByRole('button',{name:'My day',exact:true})).toHaveAttribute('aria-current','page');
+ await nav.getByRole('button',{name:'Fleet Dashboard',exact:true}).click();
+ await expect(frame.getByRole('region',{name:'COS Fleet Dashboard',exact:true})).toBeVisible();
  await expect(nav.getByRole('button',{name:'Fleet Dashboard',exact:true})).toHaveAttribute('aria-current','page');
  await expect(nav.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
  await expect(page.locator('#legacy')).toBeHidden();
