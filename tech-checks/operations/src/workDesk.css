@@ -41,3 +41,14 @@
    COS red is never a filled button here, so it cannot be read as Down. Looks only. */
 html:not([data-theme='light']) #root#root .operations-shell .wd .wd-gold:not(:disabled){background:var(--cos-gold-button,linear-gradient(180deg,#f2d680,#d4af37 55%,#a88420)) #d4af37!important;color:var(--cos-gold-button-ink,#ffffff)!important;border:1px solid rgba(238,231,211,.5)!important;box-shadow:0 6px 18px -8px rgba(227,38,45,.5),inset 0 1px 0 rgba(255,255,255,.45)!important}
 html:not([data-theme='light']) #root#root .operations-shell .wd .wd-tabs button[aria-pressed=true]{background:linear-gradient(160deg,rgba(227,38,45,.16),rgba(227,38,45,.03)),#060606!important;color:#fff!important;border:1px solid rgba(227,38,45,.75)!important;box-shadow:0 0 18px -6px rgba(227,38,45,.7),inset 0 1px 0 rgba(255,255,255,.08)!important}
+
+/* Daily schedule (1 Jan 2027). */
+.wd-tabs.wd-three{grid-template-columns:repeat(3,1fr);max-width:720px}
+@media (max-width:480px){.wd-tabs.wd-three button{font-size:14px;padding:0 6px}}
+.wd-plan{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:8px}
+.wd-plan li{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--cos-card,#0d0c0c);border:1px solid var(--wd-edge);border-radius:14px;padding:12px 14px}
+.wd-plan i{width:26px;height:26px;border:2px solid var(--wd-lux);border-radius:8px;display:grid;place-items:center;font-style:normal;font-weight:800;color:#06140c}
+.wd-plan div{display:grid;gap:2px;min-width:0} .wd-plan b{overflow-wrap:anywhere} .wd-plan span{color:var(--wd-mute);font-size:14px;overflow-wrap:anywhere}
+.wd-plan button{min-height:44px;padding:0 12px;border-radius:10px}
+.wd-crossed b{text-decoration:line-through;color:var(--wd-mute)} .wd-crossed i{background:var(--wd-ok);border-color:var(--wd-ok)} .wd-late i{border-color:var(--wd-bad)}
+.wd-pick button{min-height:46px} .wd-days button{min-width:56px;padding:0 8px}

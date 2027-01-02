@@ -1,8 +1,9 @@
 // My day for IT: the first screen an IT sign-in opens on (James Martin, 1 Jan 2027, 11:26 AM CT: "I would like Victor to
 // have the same look and feel when he opens his phone ... they can see what they need to do, what they need to send back
 // and take in and things they haven't done to close jobs out"; 11:28 AM: "what they can ask for ... like a po option").
-// Reads only, through the clients each tool already uses: what Tech Check has waiting for IT (cos-field-jobs it_day), the
-// jobs James put on the work desk, and the SD check. Nothing is sent, changed or kept by this screen: every button opens
+// Reads, through the clients each tool already uses: what Tech Check has waiting for IT (cos-field-jobs it_day), the
+// jobs James put on the work desk, and the SD check. The one thing it saves is a line of his own daily schedule crossed off
+// (or put back): James, 7:53 PM, "make sure the schedule is set for his day to day". Every other button opens
 // the tool that already does the work (Tech Check, the shelf, the unit card, My work). The list itself is itDay.ts.
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import './cosRedGold.css';
@@ -10,7 +11,7 @@ import './itDay.css';
 import {CosBanner} from './ManagerHome';
 import {greeting, homeDay} from './managerHome';
 import {readSdCards} from './sdCards';
-import {readDeskJobs} from './workDesk';
+import {readDeskJobs, readMyDay, tickMyDay, type DayLine} from './workDesk';
 import {readItShop} from './fieldJobs';
 import {requestBoardView} from './managerBridge';
 import {workspaceHash} from './workspaceNavigation';
@@ -22,13 +23,14 @@ const gone = (status: number) => status === 401 || status === 403 || status === 
 
 /** Each list by itself: one that cannot be read is named on the screen, never taken as "nothing waiting". */
 export async function readItSources(): Promise<ItSources> {
-  const [shop, jobs, sd] = await Promise.all([
+  const [shop, jobs, sd, mine] = await Promise.all([
     readItShop().catch(() => null),
     // The desk answers an IT sign-in with that person's own jobs. The Owner's answer is every tech's list, which is not a "my day".
     readDeskJobs().then(a => a.ok ? (a.data.role === 'it' ? a.data.jobs : undefined) : gone(a.status) ? undefined : null, () => null),
     readSdCards().then(r => r.ok ? r.data : gone(r.status) ? undefined : null, () => null),
+    readMyDay().catch(() => null),
   ]);
-  return {shop, jobs, sd};
+  return {shop, jobs, sd, mine};
 }
 
 /** A Tech Check page outside this app (My work): built from the app's own address and opened in the whole window. */
@@ -66,6 +68,8 @@ export default function ItDay({name, navigate, read = readItSources}: {name?: st
   const [filter, setFilter] = useState<ItFilter>('all');
   const [more, setMore] = useState<Record<string, boolean>>({});
   const [, setTick] = useState(0);
+  const [saving, setSaving] = useState('');
+  const [oops, setOops] = useState('');
   const gen = useRef(0);
   // The Fleet board stays loaded behind this screen (App keeps it mounted), as it does behind the Owner's Home, so a
   // unit or the shelf opens at once. The mark on <html> moves it off the screen before the first paint.
@@ -96,19 +100,40 @@ export default function ItDay({name, navigate, read = readItSources}: {name?: st
     openTechCheckPage('my-work.html');
   };
 
+  // Cross a line off, or put it back. The mark shows at once and goes back if it did not save.
+  const cross = async (l: DayLine) => {
+    if (saving) return;
+    const mark = (done: boolean) => setData(d => d?.mine ? {...d, mine: {...d.mine, lines: d.mine.lines.map(x => x.id === l.id ? {...x, done, doneAt: done ? clock(Date.now()) : ''} : x)}} : d);
+    gen.current++; setBusy(false); setSaving(l.id); setOops(''); mark(!l.done);
+    const r = await tickMyDay(l.id, !l.done).catch(() => ({ok: false as const, error: 'No connection. Try again.'}));
+    if (!r.ok) { mark(l.done); setOops('"' + l.title + '" did not save. ' + r.error); }
+    setSaving('');
+  };
+  const mine = data?.mine, lines = mine?.lines ?? [], crossed = lines.filter(l => l.done).length, shopTech = mine?.kind === 'shop';
+  // A shop tech with nothing but his own list gets no row of zeros.
+  const plain = shopTech && filter === 'all' && !day?.counts.all;
+
   const c = day?.counts;
   const tiles = c ? [
     {key: 'all', value: String(c.all), label: 'All', tone: 'white' as const},
-    ...IT_GROUPS.map(g => ({key: g.key as string, value: String(c[g.key]), label: g.tile, tone: g.key === 'late' ? 'red' as const : 'gold' as const})),
+    ...IT_GROUPS.filter(g => !shopTech || g.key === 'late' || g.key === 'james').map(g => ({key: g.key as string, value: String(c[g.key]), label: g.tile, tone: g.key === 'late' ? 'red' as const : 'gold' as const})),
   ] : [];
   const shown = (g: string) => filter === 'all' || filter === g;
   return <section className='crg crg-home crg-itday' aria-label='My day'>
-    <CosBanner eyebrow={homeDay(now) + ' \u00b7 My day'} title={greeting(name, now)} line={day ? day.line : 'Reading what is waiting on you\u2026'}
-      tiles={tiles} picked={filter} pick={k => setFilter(k as ItFilter)} hint={day ? 'Tap a number to see only those.' : undefined}
+    <CosBanner eyebrow={homeDay(now) + ' \u00b7 My day'} title={greeting(name, now)} line={day ? (lines.length ? `${crossed} of ${lines.length} crossed off today. ` : '') + (shopTech && !day.counts.all ? '' : day.line) : 'Reading what is waiting on you\u2026'}
+      tiles={plain ? [] : tiles} picked={filter} pick={k => setFilter(k as ItFilter)} hint={day && !plain ? 'Tap a number to see only those.' : undefined}
       side={<button type='button' className='crg-btn crg-small' disabled={busy} onClick={() => void load()}>{busy ? 'Reading\u2026' : at ? 'Read again \u00b7 ' + clock(at) : 'Read again'}</button>}/>
     {day && day.unread.length > 0 && <p className='crg-unread' role='alert'><b>Could not read:</b> {day.unread.join('; ')}. Anything waiting there is not on this screen.</p>}
     {day && <div className='crg-cols'>
       <div className='crg-main'>
+        {oops && <p className='crg-unread' role='alert'>{oops}</p>}
+        {mine && filter === 'all' && <section className='crg-group' data-group='plan' aria-label='My schedule today'>
+          <div className='crg-group-head'><h2>My schedule today</h2>{lines.length > 0 && <span className='crg-count'>{crossed} of {lines.length}</span>}<small>{lines.length ? 'Tap a line when it is done.' : ''}</small></div>
+          {!lines.length ? <p className='crg-quiet'>James has not put anything on your schedule today.</p> : <ul className='crg-plan'>{lines.map(l => <li key={l.id}>
+            <button type='button' role='checkbox' aria-checked={l.done} aria-label={l.title} data-line={l.id} disabled={saving === l.id} className={l.done ? 'crg-plan-done' : l.late ? 'crg-plan-late' : ''} onClick={() => void cross(l)}>
+              <i aria-hidden='true'>{l.done ? '\u2713' : ''}</i><span><b>{l.title}</b><span>{[l.at, l.done ? 'Done ' + l.doneAt : l.late ? 'Left over' : ''].filter(Boolean).join(' \u00b7 ')}</span>{l.detail && <span>{l.detail}</span>}</span>
+            </button></li>)}</ul>}
+        </section>}
         {IT_GROUPS.filter(g => shown(g.key)).map(g => {
           const list = day.cards.filter(x => x.group === g.key), open = more[g.key] || filter === g.key, cut = open ? list : list.slice(0, SHOW);
           // A group with nothing in it is one quiet line when it was asked for, and left out of the whole list.
@@ -119,7 +144,7 @@ export default function ItDay({name, navigate, read = readItSources}: {name?: st
             {list.length > cut.length && <button type='button' className='crg-more' onClick={() => setMore(m => ({...m, [g.key]: true}))}>Show all {list.length}</button>}
           </section>;
         })}
-        {filter === 'all' && !day.cards.length && <p className='crg-quiet crg-it-clear' role='status'>{day.unread.length ? 'Nothing found in the lists that could be read.' : 'Nothing is waiting on you right now. Check back after the techs come in.'}</p>}
+        {filter === 'all' && !day.cards.length && !shopTech && <p className='crg-quiet crg-it-clear' role='status'>{day.unread.length ? 'Nothing found in the lists that could be read.' : 'Nothing is waiting on you right now. Check back after the techs come in.'}</p>}
       </div>
       <div className='crg-side' role='complementary' aria-label='Today'>
         <section className='crg-box crg-it-ask'>

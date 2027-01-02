@@ -184,3 +184,18 @@ test('the words on the banner', () => {
   assert.equal(greeting('James', Date.parse('2027-01-01T01:00:00Z')), 'Good evening, James.');
   assert.equal(homeDay(NOW), 'Thursday, Dec 31');
 });
+
+test('the daily schedules: quiet through the day, a card at 4 PM for what is not crossed off, test accounts left out', () => {
+  const src = {board: null, holidays: undefined, cases: undefined, manager: undefined, fixHolds: undefined, desk: undefined};
+  const line = (id, done) => ({id, title: 'Line ' + id, detail: '', at: '', once: false, late: false, done, doneAt: ''});
+  const day = [{id: 'v', name: 'Alex IT', test: false, kind: 'it', tasks: [], lines: [line('1', true), line('2', false)]}, {id: 's', name: 'Sam Shop', test: false, kind: 'shop', tasks: [], lines: [line('3', true)]},
+    {id: 't', name: 'Test IT', test: true, kind: 'it', tasks: [], lines: [line('4', false)]}, {id: 'n', name: 'No Lines', test: false, kind: 'it', tasks: [], lines: []}];
+  const mine = at => { const h = managerHome({src, sd: undefined, jobs: undefined, day}, Date.parse(at)); return {cards: h.cards.filter(c => c.id.startsWith('day:')), good: h.good.filter(c => c.id.startsWith('day:')).map(c => c.title)}; };
+  const noon = mine('2027-01-04T18:00:00Z');
+  assert.equal(noon.cards.length, 0);
+  assert.deepEqual(noon.good, ['Alex: 1 of 2 crossed off today', 'Sam: 1 of 1 crossed off today']);
+  const four = mine('2027-01-04T22:05:00Z');
+  assert.deepEqual(four.cards.map(c => [c.title, c.primary.act.go]), [['Alex has 1 left on today\u2019s schedule', {workspace: 'Work Desk', section: 'day'}]]);
+  assert.ok(managerHome({src, sd: undefined, jobs: undefined, day: null}).unread.includes('Daily schedules'));
+  assert.ok(!managerHome({src, sd: undefined, jobs: undefined}).unread.includes('Daily schedules'));
+});

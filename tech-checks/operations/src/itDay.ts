@@ -6,7 +6,7 @@
 // sdIssues() the Owner's Home uses, so Victor's Cameras number is James's Could not fix number.
 import {sdIssues, sdRows, sdNightsText, type SdIssueUnit} from './sdReport';
 import type {SdReport} from './sdCards';
-import type {DeskJob} from './workDesk';
+import type {DayMine, DeskJob} from './workDesk';
 
 export type ItShop = {
   takeIn: {id: string; what: string; from: string; when: string; days: number; swap: string; note: string; review: boolean}[];
@@ -29,6 +29,7 @@ export type ItCard = {id: string; group: ItGroup; title: string; where: string; 
 export type ItSources = {
   /** What Tech Check has waiting for IT. null = could not be read, undefined = not there for this sign-in. */ shop?: ItShop | null;
   /** The IT jobs on the work desk. null = could not be read, undefined = the desk is not there. */ jobs?: DeskJob[] | null;
+  /** His own schedule for today (the Owner sets it). null = could not be read, undefined = not there. */ mine?: DayMine | null;
   /** Last night's SD check. null = could not be read, undefined = not offered to this sign-in. */ sd?: SdReport | null;
 };
 export type ItDay = {cards: ItCard[]; counts: Record<ItFilter, number>; line: string; unread: string[]; good: {id: string; title: string; detail: string}[];
@@ -48,7 +49,9 @@ function camCard(u: SdIssueUnit): ItCard {
 }
 
 /** Everything for the screen. The sources and `now` are handed in, so the same inputs always give the same day. */
-export function itDay({shop, jobs, sd}: ItSources, now = Date.now()): ItDay {
+export function itDay({shop: shopAll, jobs, sd: sdAll, mine}: ItSources, now = Date.now()): ItDay {
+  // A shop tech (Teddy, 1 Jan 2027) has his own list and the work James gives him, not IT's returns, shelf and cameras.
+  const shopTech = mine?.kind === 'shop', shop = shopTech ? undefined : shopAll, sd = shopTech ? undefined : sdAll;
   const cards: ItCard[] = [], unread: string[] = [], good: ItDay['good'] = [];
   const techCheck = (label: string) => ({label, act: {kind: 'techcheck'} as ItAct}), shelfGo = {label: 'Open the shelf', act: {kind: 'shelf'} as ItAct};
 
@@ -105,6 +108,7 @@ export function itDay({shop, jobs, sd}: ItSources, now = Date.now()): ItDay {
   const old = cards.filter(c => c.late).length;
   const line = (counts.all ? plural(counts.all, 'thing needs', 'things need') + ' you today.' + (old ? ' ' + (old === 1 ? '1 is' : old + ' are') + ' left over.' : '')
     : unread.length ? 'Nothing found so far.' : 'Nothing is waiting on you right now.');
+  if (mine === null) unread.push('Your schedule for today');
   const want = Math.max(2, Math.floor(Number(shop?.shelfWant)) || 0);
   return {cards, counts, line, unread, good, shelf: shop ? shop.shelf.map(s => ({...s, ok: s.ready >= want})) : null, sdDay};
 }

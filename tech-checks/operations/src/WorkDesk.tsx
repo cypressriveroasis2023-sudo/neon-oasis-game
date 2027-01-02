@@ -5,9 +5,10 @@
 // Owner only. Phone: one column, big buttons. Desk: two columns.
 import {useCallback, useEffect, useRef, useState} from 'react';
 import './workDesk.css';
-import {answerDeskHelp, cancelDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
+import DaySchedule from './DaySchedule';
+import {answerDeskHelp, cancelDeskJob, dayWords, decideDeskPo, jobProblem, jobsByTech, money, readDeskJobs, readDeskPos, saveDeskJob, takeDeskTab, type DeskJob, type DeskJobs, type DeskPo} from './workDesk';
 
-type Tab = 'jobs' | 'pos';
+type Tab = 'jobs' | 'pos' | 'day';
 type Form = {tech_id: string; title: string; unit: string; problem: string; do_today: string};
 const blank: Form = {tech_id: '', title: '', unit: '', problem: '', do_today: ''};
 const MAX = 1000;
@@ -17,7 +18,7 @@ function Box({label, value, set, rows = 4}: {label: string; value: string; set: 
 }
 
 export default function WorkDesk({owner}: {owner: boolean}) {
-  const [tab, setTab] = useState<Tab>('jobs');
+  const [tab, setTab] = useState<Tab>(() => takeDeskTab() ?? 'jobs');
   const [jobs, setJobs] = useState<DeskJobs | null>(null);
   const [pos, setPos] = useState<DeskPo[] | null>(null);
   const [note, setNote] = useState<{text: string; bad?: boolean} | null>(null);
@@ -90,12 +91,14 @@ export default function WorkDesk({owner}: {owner: boolean}) {
   };
 
   return <section className='wd' aria-label='Jobs and POs'>
-    <nav className='wd-tabs' aria-label='Jobs and POs views'>
+    <nav className='wd-tabs wd-three' aria-label='Jobs and POs views'>
       <button type='button' className={tab === 'jobs' ? '' : 'secondary'} aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>IT jobs{help > 0 && <b>{help}</b>}</button>
       <button type='button' className={tab === 'pos' ? '' : 'secondary'} aria-pressed={tab === 'pos'} onClick={() => setTab('pos')}>PO requests{waiting.length > 0 && <b>{waiting.length}</b>}</button>
+      <button type='button' className={tab === 'day' ? '' : 'secondary'} aria-pressed={tab === 'day'} onClick={() => setTab('day')}>Daily schedule</button>
     </nav>
     {note && <p className={'wd-note' + (note.bad ? ' bad' : '')} role={note.bad ? 'alert' : 'status'}>{note.text}</p>}
 
+    {tab === 'day' && <DaySchedule/>}
     {tab === 'jobs' && <div className='wd-pane'>
       {!form && <button type='button' className='wd-gold' onClick={() => { setForm({...blank, tech_id: jobs?.techs.length === 1 ? jobs.techs[0].id : ''}); setNote(null); }}>+ Add a job</button>}
       {form && <form className='wd-card wd-form' aria-label='Add a job' onSubmit={e => { e.preventDefault(); if (!problem) void act('save', () => saveDeskJob(form), 'Added. It is on the tech\u2019s phone now.').then(ok => { if (ok) setForm(null); }); }}>
