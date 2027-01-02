@@ -3,7 +3,9 @@
 -- have the same thing but he can have work that we give him to do and he can use tech check to cross it out. Since he is
 -- a shop tech now").
 -- Project: Tech Check (goqrnolcvqnirjmzaeyk).
--- STATUS: NOT APPLIED. It waits for James's go after he has seen the real screens.
+-- STATUS: APPLIED 1 Jan 2027, ~8:30 PM CT, migration cos_day_schedule_v1, on James's "Yes" (8:25 PM CT). Data put in the
+-- same minute, as shown to him: Teddy Hopper = shop; Victor Garcia's eight workday lines (created_at Sat 2 Jan, 12:00 AM
+-- Central, so the first day is Mon 4 Jan). They are changed in Jobs and POs > Daily schedule from now on.
 --
 -- What it adds: three tables. Nothing existing is changed: no cron job, trigger, function or audit action. RLS is on
 -- with no policy and browsers have no grant, so only the cos-work-desk function (service key) reads or writes them.
