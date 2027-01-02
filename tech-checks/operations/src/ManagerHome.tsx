@@ -134,7 +134,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
 
   const now = Date.now();
   const board = boardCount();
-  const home = useMemo(() => data ? managerHome({src: {...data.src, board: board ?? data.src.board}, sd: data.sd, jobs: data.jobs}, now) : null, [data, board, Math.floor(now / 60000)]);
+  const home = useMemo(() => data ? managerHome({...data, src: {...data.src, board: board ?? data.src.board}}, now) : null, [data, board, Math.floor(now / 60000)]);
   useEffect(() => { noteHomeCount(home && home.downKnown ? home.counts.all : null); }, [home?.counts.all, home?.downKnown]);
 
   const run = (a: HomeAct) => {
