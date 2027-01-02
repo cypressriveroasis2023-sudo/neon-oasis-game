@@ -2,7 +2,7 @@
 -- opens his phone ... they can see what they need to do, what they need to send back and take in and things they
 -- haven't done to close jobs out"; "A yes DO IT" = the Service screen first, then Victor's).
 -- Project: Tech Check (goqrnolcvqnirjmzaeyk).
--- STATUS: NOT APPLIED. It waits for James's go after he has seen the real screens.
+-- STATUS: APPLIED 1 Jan 2027, about 7:35 PM CT, as migration cos_it_day_v1, on James's "Yes" (7:20 PM CT).
 --
 -- What it adds: one read-only function. Nothing existing is changed: no table, no cron job, no audit action, no
 -- trigger, no existing function. It is for the service key only (the cos-field-jobs function, action it_day).
