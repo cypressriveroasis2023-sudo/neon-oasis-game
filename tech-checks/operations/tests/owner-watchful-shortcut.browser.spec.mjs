@@ -97,8 +97,9 @@ for (const account of [
     if (page.viewportSize().width <= 700) await frame.getByRole('button', {name: 'More', exact: true}).click();
     const nav=frame.getByRole('navigation',{name:'COS Operations',exact:true});
     // 7 since 23 Dec 2026: the COS Board joined a tech's menu (James: COS on Victor's phone
-    // "like mine minus the owner app controls"). Watchful is still absent, which is the point here.
-    await expect(nav.getByRole('button')).toHaveCount(7);
+    // "like mine minus the owner app controls"). 8 since 1 Jan 2027: My day, the tech's own list, comes first.
+    // Watchful is still absent, which is the point here.
+    await expect(nav.getByRole('button')).toHaveCount(8);
     await expect(nav.getByRole('button',{name:'Fleet Dashboard',exact:true})).toBeVisible();
     await expect(nav.getByRole('button',{name:'Camera Health',exact:true})).toBeVisible();
     await expect(frame.getByRole('button',{name:'Register in COS inventory →',exact:true})).toHaveCount(0);
