@@ -150,7 +150,9 @@ function phonePanel(s, panel, list) {
     if (s.role === 'it' && repairRead?.actor === s.id && repairRead.available) choices.splice(2, 0, ['warning', 'Units in repair',
       repairRead.open ? repairRead.open + ' waiting to be fixed' : 'Nothing waiting', () => openRepairs(s)]);
     if (s.role === 'service' || document.querySelector('#cosITDailyHost [data-cos-watchful-setup]')) {
-      choices.push(['install', 'Camera tests', 'Start or resume a test', () => watchful('')]);
+      // The walk test COS watches (James, 1 Jan 2027) is its own page; the longer setup form stays as the setup checklist.
+      choices.push(['install', 'Camera test', 'Stand at each camera, COS checks it live', () => window.location.assign('./walk-test.html')],
+        ['ticket', 'Camera setup checklist', 'The full setup form', () => watchful('')]);
     }
     // Phone alerts (James, 26 Dec 2026: a notification when a unit is sent to you, a text if you miss it).
     choices.push(['flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})]);
@@ -332,7 +334,8 @@ function panelFor(s) {
       }, 'sh-wide'),
       tile('back', 'bringBack', 'Bring a unit back', 'Swap, pick up or unused', () => click('[data-cos-ticketfree-returns]')),
       tile('truck', 'truck', 'My truck', 'Add, return, or hand off equipment', () => click('[data-cos-my-truck]')),
-      tile('tests', 'install', 'Camera tests', 'Start or resume a test', () => watchful('')),
+      tile('walk', 'install', 'Camera test', 'Stand at each camera, COS checks it live', () => window.location.assign('./walk-test.html')),
+      tile('tests', 'ticket', 'Camera setup checklist', 'The full setup form', () => watchful('')),
       tile('where', 'whereIs', 'Where is a unit?', 'Type its number', () => whereIs(s), 'sh-where'),
       tile('alerts', 'flag', 'Phone alerts', 'Get told when a unit is sent to you', () => void phoneAlerts({context: s.c, sheet})),
     );

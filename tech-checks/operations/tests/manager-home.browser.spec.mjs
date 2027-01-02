@@ -102,3 +102,10 @@ test('a link that asks for the Fleet board still opens the Fleet board, with the
   await expect(frame.getByRole('region', {name: 'COS Fleet Dashboard', exact: true})).toBeVisible();
   expect(state.writes).toEqual([]);
 });
+
+test('Home shows how far each tech is on today\u2019s schedule (the source reaches the screen)', async ({page}) => {
+  const line = (id, title, done) => ({id, title, detail: '', at: '', once: false, late: false, done, doneAt: done ? '8:10 AM' : ''});
+  const {frame} = await mountHome(page, {state: {writes: [], people: [{id: 'p1', name: 'Alex IT', test: false, kind: 'it', tasks: [], lines: [line('1', 'Check in returns', true), line('2', 'Fill the shelf', false)]}]}});
+  await expect(home(frame)).toContainText('Alex: 1 of 2 crossed off today');
+  await expect(home(frame)).toContainText('Next: Fill the shelf');
+});

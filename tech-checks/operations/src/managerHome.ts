@@ -4,6 +4,7 @@
 // use (managerToday.ts), on the SD check's own sorting of units (sdReport.ts) and on the Fleet board's own count,
 // so Home cannot disagree with any of them (James, 12 Dec 2026: numbers match everywhere).
 import type {DayPerson} from './workDesk';
+import {walkLine, walkOk, type WalkTest} from './walkTests';
 import {managerToday, type TodayGo, type TodayRow, type TodayTile} from './managerToday';
 import {BOARD_FRESH_MS, type NeedSources} from './needsYou';
 import {caseSteps} from './investigations/caseTools';
@@ -15,7 +16,7 @@ import type {FieldJob} from './fieldJobs';
 export type HomeGroup = 'you' | 'stuck' | 'down' | 'team';
 export type HomeFilter = 'all' | HomeGroup | 'fixed';
 export type HomeStep = {label: string; state: 'done' | 'now' | 'stop' | 'todo'};
-export type HomeAct = {kind: 'unit'; unit: string} | {kind: 'go'; go: TodayGo} | {kind: 'text'; title: string; text: string} | {kind: 'job'; id: string};
+export type HomeAct = {kind: 'unit'; unit: string} | {kind: 'go'; go: TodayGo} | {kind: 'text'; title: string; text: string} | {kind: 'job'; id: string} | {kind: 'walk'; id: string};
 export type HomeCard = {id: string; group: HomeGroup; title: string; where: string; pill: string; tag: string; steps: HomeStep[]; detail: string; todo: string;
   primary: {label: string; act: HomeAct} | null; second: {label: string; act: HomeAct} | null};
 export type HomeFixed = {unit: string; note: string};
@@ -23,7 +24,7 @@ export type Home = {
   cards: HomeCard[]; counts: Record<HomeFilter, number>; fixed: HomeFixed[]; fixedCameras: number; working: string[];
   facts: TodayTile[]; good: TodayRow[]; unread: string[]; downKnown: boolean; sdDay: string | null; line: string;
 };
-export type HomeSources = {/** Each IT and shop tech's schedule today. null = could not be read, undefined = not there. */ day?: DayPerson[] | null; src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null;
+export type HomeSources = {/** Camera walk tests (cos-walk-test). null = could not be read, undefined = not there. */ walks?: WalkTest[] | null; /** Each IT and shop tech's schedule today. null = could not be read, undefined = not there. */ day?: DayPerson[] | null; src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null;
   /** Field jobs in COS (cos-field-jobs). null = could not be read, undefined = not there for this sign-in. */ jobs?: FieldJob[] | null};
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
@@ -80,7 +81,7 @@ export function jobCard(j: FieldJob): HomeCard | null {
 }
 
 /** Everything for the screen. `now` and the sources are handed in, so the same inputs always give the same Home. */
-export function managerHome({src, sd, jobs, day}: HomeSources, now = Date.now()): Home {
+export function managerHome({src, sd, jobs, day, walks}: HomeSources, now = Date.now()): Home {
   const today = managerToday(src, now);
   const cards: HomeCard[] = [], good: TodayRow[] = [];
   const unread = today.unread.filter(u => !u.startsWith('Fleet board'));
@@ -108,6 +109,11 @@ export function managerHome({src, sd, jobs, day}: HomeSources, now = Date.now())
       else if (j.status === 'approved' && j.day === centralDay(now)) good.push({id: 'job:' + j.id, tone: 'info', title: `${j.kindWord} closed: ${j.site}`, detail: `${j.tech} \u00b7 #${j.ticket} \u00b7 approved ${j.decided}`, todo: '', button: '', go: {}});
     }
   }
+
+  // Camera walk tests a tech sent: his to look at, the ones with something wrong first.
+  if (walks === null) unread.push('Camera tests');
+  else if (walks) for (const t of walks.filter(x => x.status === 'sent').sort((a, b) => Number(walkOk(a)) - Number(walkOk(b)))) cards.push({id: 'walk:' + t.id, group: 'you', title: 'Camera test: ' + t.unit, where: [t.customer, t.tech, t.day].filter(Boolean).join(' \u00b7 '),
+    pill: walkOk(t) ? 'All good' : 'Look at this', tag: '', steps: [], detail: walkLine(t), todo: walkOk(t) ? 'See the pictures.' : 'See what was not good, then decide if a tech goes back.', primary: {label: 'See the pictures', act: {kind: 'walk', id: t.id}}, second: {label: 'Open unit', act: {kind: 'unit', unit: t.unit}}});
 
   // The daily schedules: how far each tech is, and from 4 PM Central what is still not crossed off.
   if (day === null) unread.push('Daily schedules');

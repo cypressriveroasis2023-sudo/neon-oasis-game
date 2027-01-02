@@ -73,6 +73,7 @@ export type Alarm = {
   ref: string; at: string; status: string; title: string; seen: string; by: string; outcome: string;
   done: string[]; doneAt: string | null; actions: {kind: string; at: string | null}[];
   reviewUrl: string | null; open: boolean; handled: string;
+  /** The Watchful camera the alarm's picture came from, when Watchful names one (the walk test, 1 Jan 2027). */ camera?: string;
 };
 
 // The normal, observed Watchful site Alerts route filters by the A-reference.
@@ -136,6 +137,7 @@ export async function siteAlarms(site: Site, range: AlarmWindow, read: (path: st
         outcome: String(p?.outcome?.resolvedAs ?? '').slice(0, 80), done: done.slice(0, 6), doneAt: firstAt, actions,
         reviewUrl: incidentReviewUrl(site.id, ref),
         open: !a.closedAt, handled: String(a.closedBy ?? p?.handledBy?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60),
+        ...(typeof x?.snapshot?.camera === 'string' && x.snapshot.camera ? { camera: x.snapshot.camera.slice(0, 80) } : {}),
       });
     }
     cursor = typeof j?.nextCursor === 'string' && j.nextCursor ? j.nextCursor : null;
