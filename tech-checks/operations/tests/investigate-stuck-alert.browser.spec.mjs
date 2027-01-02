@@ -3,7 +3,8 @@ import {mountFleet,fresh} from './fleet-dashboard-fixtures.mjs';
 import {countUnits} from '../shared/starUnitStatus.ts';
 
 /* James, 20 Dec 2026: a case that stops on a question sat 11 hours unseen. The Investigate count turns red
-   while a case needs his answer (or failed); a report that is only ready keeps the quiet teal count. */
+   while a case needs his answer (or failed); a report that is only ready keeps the quiet count.
+   1 Jan 2027: the quiet count is the one COS gold with dark digits (it was teal; James's gold theme, #1173). */
 
 const cameraStatus={contract:'COS_STAR_UNIT_STATUS_V1',units:[],counts:countUnits([]),feed:{provider:'star4live',syncedAt:fresh,status:'ok',enabled:true,fresh:true,ageMs:1000},handEditsRead:true,otherSourcesRead:true,canEdit:true,refreshedAt:fresh,source:'Star4Live'};
 const path=/\/functions\/v1\/cos-investigations(\?|$)/;
@@ -36,10 +37,10 @@ test('a case waiting on the Owner makes the Investigate count red',async({page})
   expect(b.bg).toBe('rgb(229, 36, 59)');
 });
 
-test('a ready report keeps the teal count',async({page})=>{
+test('a ready report keeps the quiet gold count',async({page})=>{
   const host=await mount(page,[mk('aaaaaaaa-1111-4111-8111-111111111111','ready',{stage:'Ready'})]);
   await expect.poll(()=>badge(host).then(b=>b.count)).toBe('1');
   const b=await badge(host);
   expect(b.urgent).toBe(false);
-  expect(b.bg).toBe('rgb(88, 219, 192)');
+  expect(b.bg).toBe('rgb(226, 181, 68)');
 });
