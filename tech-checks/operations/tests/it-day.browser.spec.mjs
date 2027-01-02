@@ -1,5 +1,6 @@
 // My day for IT (1 Jan 2027): the real built app on an IT sign-in, with made-up answers from the three servers it reads.
 // Every name, unit and number is made up. With SHOT_DIR set it also saves pictures of the screen.
+import {readFileSync} from 'node:fs';
 import {test, expect} from '@playwright/test';
 import {mountFleet, now} from './fleet-dashboard-fixtures.mjs';
 import {sdReport} from './manager-home-fixtures.mjs';
@@ -34,6 +35,14 @@ function servers(state = {}) {
       state.calls.push(fn + ':' + body.action);
       if (fn === 'cos-field-jobs' && body.action === 'it_day') return route.fulfill(state.shopStatus === 200 ? {headers, json: {ok: true, day: '2026-10-06', name: 'Fixture IT', role: 'it', it: state.shop}} : {status: state.shopStatus, headers, json: {ok: false, error: 'no'}});
       if (fn === 'cos-work-desk' && body.action === 'jobs') return route.fulfill({headers, json: {ok: true, today: '2026-10-06', role: 'it', name: 'Fixture IT', jobs: state.jobs, techs: []}});
+      // The daily schedule: undefined = the older server, which does not know the action.
+      if (fn === 'cos-work-desk' && body.action === 'day') return route.fulfill(state.plan ? {headers, json: {ok: true, ...state.plan}} : {status: 400, headers, json: {ok: false, error: 'Unknown action.'}});
+      if (fn === 'cos-work-desk' && body.action === 'day_tick') {
+        state.ticks = [...(state.ticks ?? []), [body.id, body.done]];
+        if (state.tickFails) return route.fulfill({status: 503, headers, json: {ok: false, error: 'That did not save. Try again.'}});
+        state.plan.lines = state.plan.lines.map(l => l.id === body.id ? {...l, done: body.done, doneAt: body.done ? '9:02 AM' : ''} : l);
+        return route.fulfill({headers, json: {ok: true}});
+      }
       if (fn === 'cos-sd-check' && body.action === 'read') return route.fulfill({headers, json: state.sd});
       return route.fulfill({status: 403, headers, json: {ok: false, error: 'This sign-in cannot do that.'}});
     });
@@ -70,7 +79,7 @@ test('an IT sign-in opens My day: what to take in, send out and close out, each 
   await expect(app.locator('.cos-fleet-dashboard')).toBeHidden();
   await expect(app.locator('.command-page-header')).toBeHidden();
   // It only read: one call to each server, and no other action.
-  expect([...new Set(state.calls)].sort()).toEqual(['cos-field-jobs:it_day', 'cos-sd-check:read', 'cos-work-desk:jobs']);
+  expect([...new Set(state.calls)].sort()).toEqual(['cos-field-jobs:it_day', 'cos-sd-check:read', 'cos-work-desk:day', 'cos-work-desk:jobs']);
   // Nothing runs past the side of the screen.
   expect(await page.locator('iframe').evaluate(el => el.contentDocument.documentElement.scrollWidth <= el.contentDocument.documentElement.clientWidth + 1)).toBe(true);
   if (process.env.SHOT_DIR) {
@@ -145,4 +154,50 @@ test('My day is first in the IT menu and phone bar, and the Owner\u2019s Home is
   await expect(owner.app.getByRole('region', {name: 'Home', exact: true})).toBeVisible();
   await expect(owner.app.getByRole('region', {name: 'My day', exact: true})).toHaveCount(0);
   await expect(owner.app.getByRole('button', {name: 'My day'})).toHaveCount(0);
+});
+
+const line = (id, title, over = {}) => ({id, title, detail: '', at: '', once: false, late: false, done: false, doneAt: '', ...over});
+const plan = (kind, lines) => ({day: '2026-10-06', kind, lines});
+const fits = page => page.locator('iframe').evaluate(el => el.contentDocument.documentElement.scrollWidth <= el.contentDocument.documentElement.clientWidth + 1);
+
+test('his schedule is first on My day: one tap crosses a line off, one tap puts it back', async ({page}, info) => {
+  const lines = process.env.SHOT_LINES ? JSON.parse(readFileSync(process.env.SHOT_LINES, 'utf8')).it : [line('p1', 'Check in returns', {at: '8:00 AM', done: true, doneAt: '8:11 AM'}), line('p2', 'Check both monitoring sites', {at: '9:00 AM', detail: 'Write down any site that is off.'}), line('p3', 'Close out the day', {at: '4:30 PM'})];
+  const state = {plan: plan('it', lines)};
+  const {day} = await open(page, state);
+  const mine = day.getByRole('region', {name: 'My schedule today'}), n = lines.length, second = mine.getByRole('checkbox').nth(1);
+  await expect(mine.getByRole('checkbox')).toHaveCount(n);
+  await expect(mine).toContainText('1 of ' + n);
+  await expect(day.locator('h2').first()).toHaveText('My schedule today');
+  await expect(day.locator('h2').nth(1)).toHaveText('Not closed out');
+  expect(await fits(page)).toBe(true);
+  if (process.env.SHOT_DIR) {
+    await mine.scrollIntoViewIfNeeded(); await page.screenshot({path: `${process.env.SHOT_DIR}/plan-victor-${info.project.name}.png`});
+  }
+  await second.click();
+  await expect(second).toBeChecked();
+  await expect(mine).toContainText('2 of ' + n);
+  await expect.poll(() => state.ticks).toEqual([[lines[1].id, true]]);
+  await expect(second).toBeEnabled();
+  await second.click();
+  await expect(second).not.toBeChecked();
+  await expect.poll(() => state.ticks.length).toBe(2);
+  // A cross that did not save goes back and says so.
+  state.tickFails = true;
+  await expect(second).toBeEnabled();
+  await second.click();
+  await expect(day.getByRole('alert')).toContainText('did not save');
+  await expect(second).not.toBeChecked();
+});
+
+test('a shop tech sees his own list and what James gave him, not the returns, shelf and cameras', async ({page}, info) => {
+  const lines = process.env.SHOT_LINES ? JSON.parse(readFileSync(process.env.SHOT_LINES, 'utf8')).shop : [line('s1', 'Wire two stands', {late: true, once: true, detail: 'The two by the door.'}), line('s2', 'Sweep the shop', {at: '4:00 PM'})];
+  const state = {plan: plan('shop', lines), jobs: []};
+  const {day} = await open(page, state);
+  const mine = day.getByRole('region', {name: 'My schedule today'});
+  await expect(mine.getByRole('checkbox')).toHaveCount(lines.length);
+  await expect(mine).toContainText('Left over');
+  for (const gone of ['Take in', 'Send out', 'Cameras COS could not fix', 'Shelf now']) await expect(day.locator('h2').filter({hasText: gone})).toHaveCount(0);
+  await expect(day.locator('h2').filter({hasText: 'Need something?'})).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  if (process.env.SHOT_DIR) await page.screenshot({path: `${process.env.SHOT_DIR}/plan-teddy-${info.project.name}.png`});
 });

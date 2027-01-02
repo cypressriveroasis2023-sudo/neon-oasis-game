@@ -3,6 +3,7 @@
 // This file is the list itself: pure, no reads. It is built on the one list the Manager tab and the phone already
 // use (managerToday.ts), on the SD check's own sorting of units (sdReport.ts) and on the Fleet board's own count,
 // so Home cannot disagree with any of them (James, 12 Dec 2026: numbers match everywhere).
+import type {DayPerson} from './workDesk';
 import {managerToday, type TodayGo, type TodayRow, type TodayTile} from './managerToday';
 import {BOARD_FRESH_MS, type NeedSources} from './needsYou';
 import {caseSteps} from './investigations/caseTools';
@@ -22,7 +23,7 @@ export type Home = {
   cards: HomeCard[]; counts: Record<HomeFilter, number>; fixed: HomeFixed[]; fixedCameras: number; working: string[];
   facts: TodayTile[]; good: TodayRow[]; unread: string[]; downKnown: boolean; sdDay: string | null; line: string;
 };
-export type HomeSources = {src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null;
+export type HomeSources = {/** Each IT and shop tech's schedule today. null = could not be read, undefined = not there. */ day?: DayPerson[] | null; src: NeedSources & {schedule?: Schedule | null}; /** null = could not be read, undefined = not read yet. */ sd?: SdReport | null;
   /** Field jobs in COS (cos-field-jobs). null = could not be read, undefined = not there for this sign-in. */ jobs?: FieldJob[] | null};
 
 const plural = (n: number, one: string, many = one + 's') => n + ' ' + (n === 1 ? one : many);
@@ -79,7 +80,7 @@ export function jobCard(j: FieldJob): HomeCard | null {
 }
 
 /** Everything for the screen. `now` and the sources are handed in, so the same inputs always give the same Home. */
-export function managerHome({src, sd, jobs}: HomeSources, now = Date.now()): Home {
+export function managerHome({src, sd, jobs, day}: HomeSources, now = Date.now()): Home {
   const today = managerToday(src, now);
   const cards: HomeCard[] = [], good: TodayRow[] = [];
   const unread = today.unread.filter(u => !u.startsWith('Fleet board'));
@@ -105,6 +106,19 @@ export function managerHome({src, sd, jobs}: HomeSources, now = Date.now()): Hom
         todo: a.kind === 'help' ? 'Answer, so the tech can go on.' : 'Victor gets it ready. Answer here if you want to say something.', primary: {label: 'Answer', act: {kind: 'job', id: j.id}}, second: null});
       if (card && (j.status !== 'assigned' || j.day === centralDay(now))) cards.push(card);
       else if (j.status === 'approved' && j.day === centralDay(now)) good.push({id: 'job:' + j.id, tone: 'info', title: `${j.kindWord} closed: ${j.site}`, detail: `${j.tech} \u00b7 #${j.ticket} \u00b7 approved ${j.decided}`, todo: '', button: '', go: {}});
+    }
+  }
+
+  // The daily schedules: how far each tech is, and from 4 PM Central what is still not crossed off.
+  if (day === null) unread.push('Daily schedules');
+  else if (day) {
+    const hour = Number(new Intl.DateTimeFormat('en-US', {timeZone: 'America/Chicago', hour: 'numeric', hour12: false}).format(now)) % 24;
+    for (const p of day) {
+      if (p.test || !p.lines.length) continue;
+      const left = p.lines.filter(l => !l.done), who = p.name.split(' ')[0], said = `${p.lines.length - left.length} of ${p.lines.length} crossed off`;
+      if (hour >= 16 && left.length) cards.push({id: 'day:' + p.id, group: 'team', title: `${who} has ${left.length} left on today\u2019s schedule`, where: said, pill: 'Not crossed off', tag: '', steps: [], detail: left.map(l => l.title).slice(0, 5).join(' \u2022 ') + (left.length > 5 ? ` \u2022 and ${left.length - 5} more` : ''),
+        todo: 'Ask ' + who + ' about it.', primary: {label: 'See the schedule', act: {kind: 'go', go: {workspace: 'Work Desk', section: 'day'}}}, second: null});
+      else good.push({id: 'day:' + p.id, tone: 'info', title: `${who}: ${said} today`, detail: left.length ? 'Next: ' + left[0].title : 'All done.', todo: '', button: '', go: {}});
     }
   }
 

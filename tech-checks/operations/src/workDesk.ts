@@ -55,3 +55,33 @@ export function jobProblem(f: {tech_id: string; title: string; do_today: string;
   if (f.do_today.length > 1000 || f.problem.length > 1000) return 'Each box takes up to 1000 characters.';
   return null;
 }
+
+// ---- The daily schedule (James Martin, 1 Jan 2027): the Owner sets each IT or shop tech's lines; the tech crosses them off on My day.
+export type DayLine = {id: string; title: string; detail: string; at: string; once: boolean; late: boolean; done: boolean; doneAt: string};
+export type DayMine = {day: string; kind: 'it' | 'shop'; lines: DayLine[]};
+export type DayTask = {id: string; title: string; detail: string; at: string; at_time: string; days: number[] | null; on_day: string | null};
+export type DayPerson = {id: string; name: string; test: boolean; kind: 'it' | 'shop'; lines: DayLine[]; tasks: DayTask[]};
+export type DayForm = {tech_id: string; title: string; detail: string; at_time: string; days: number[]; on_day: string};
+const notThere = (status: number) => [400, 401, 403, 404].includes(status);
+/** My own lines today. null = could not be read; undefined = not there for this sign-in, or an older server. */
+export async function readMyDay(f?: typeof fetch, t?: string | null): Promise<DayMine | null | undefined> {
+  const a = await call<DayMine>({action: 'day'}, f, t);
+  return a.ok ? (Array.isArray(a.data.lines) ? a.data : null) : notThere(a.status) ? undefined : null;
+}
+export const tickMyDay = (id: string, done: boolean) => call<{}>({action: 'day_tick', id, done});
+export async function readDayAll(f?: typeof fetch, t?: string | null): Promise<DayPerson[] | null | undefined> {
+  const a = await call<{people: DayPerson[]}>({action: 'day_all'}, f, t);
+  return a.ok ? (Array.isArray(a.data.people) ? a.data.people : null) : notThere(a.status) ? undefined : null;
+}
+export const saveDayTask = (x: DayForm) => call<{id: string}>({action: 'day_save', tech_id: x.tech_id, title: x.title, detail: x.detail, at_time: x.at_time, ...(x.on_day ? {on_day: x.on_day} : {days: x.days})});
+export const removeDayTask = (id: string) => call<{}>({action: 'day_remove', id});
+const DAY = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+export function repeatWords(t: {days: number[] | null; on_day: string | null}): string {
+  if (t.on_day) return 'One time, ' + dayWords(t.on_day);
+  const d = [...(t.days ?? [])].sort(), k = d.join('');
+  return k === '12345' ? 'Every workday' : k === '1234567' ? 'Every day' : 'Every ' + d.map(x => DAY[x]).join(', ');
+}
+/** Which tab Jobs and POs opens on next (Home's schedule line asks for the schedule). */
+let wanted: 'day' | null = null;
+export const wantDeskTab = (t: 'day') => { wanted = t; };
+export const takeDeskTab = () => { const t = wanted; wanted = null; return t; };

@@ -12,6 +12,7 @@ import {workspaceHash} from './workspaceNavigation';
 import {openTechText} from './techText';
 import {noteHomeCount} from './cosTray';
 import {readFieldJobs} from './fieldJobs';
+import {readDayAll, wantDeskTab} from './workDesk';
 import FieldJobReview from './FieldJobReview';
 import {HOME_GROUPS, greeting, homeDay, managerHome, type HomeAct, type HomeCard, type HomeFilter, type HomeSources, type HomeStep} from './managerHome';
 
@@ -19,13 +20,14 @@ const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', {timeZone
 const SHOW = 6;
 
 export async function readHomeSources(): Promise<HomeSources> {
-  const [src, sd, jobs] = await Promise.all([
+  const [src, sd, jobs, day] = await Promise.all([
     readNeedSources().catch(() => ({board: boardCount(), holidays: null, cases: null, manager: null, fixHolds: null, desk: null} as NeedSources)),
     // A sign-in the SD check does not answer is "not offered"; anything else that fails is "could not be read".
     readSdCards().then(r => r.ok ? r.data : r.status === 401 || r.status === 403 || r.status === 404 ? undefined : null, () => null),
     readFieldJobs().catch(() => null),
+    readDayAll().catch(() => null),
   ]);
-  return {src, sd, jobs};
+  return {src, sd, jobs, day};
 }
 
 export function StepLine({steps}: {steps: HomeStep[]}) {
@@ -143,6 +145,7 @@ export default function ManagerHome({owner, name, navigate, read = readHomeSourc
     const g = a.go;
     if (g.unit) return fleet({unitLabel: g.unit});
     if (g.view) { requestBoardView(g.view); return fleet(); }
+    if (g.workspace === 'Work Desk' && g.section === 'day') { wantDeskTab('day'); return navigate(g.workspace); }
     if (g.section) { requestBoardView('manager/' + g.section); return fleet(); }
     if (g.workspace) navigate(g.workspace);
   };

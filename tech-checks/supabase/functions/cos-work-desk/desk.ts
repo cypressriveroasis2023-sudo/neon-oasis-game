@@ -1,6 +1,7 @@
 // The work desk's actions over a database client handed in (index.ts gives the real one, the tests a small fake).
 // See index.ts for what this function is and who may do what.
 import { centralDay, checkJob, checkPo, checkReport, isId, poLine, viewJob, type Job, type Report, type Role } from "./rules.ts";
+import { dayAction } from "./day.ts";
 
 export type Who = { id: string; role: Role; name: string };
 const JOB = "id, tech_id, title, problem, do_today, unit, status, created_at, closed_at";
@@ -47,6 +48,8 @@ async function pos(db: Db, who: Who, now: number) {
 
 export async function handle(db: Db, who: Who, b: Record<string, unknown>, now = Date.now()): Promise<{ status: number; body: Record<string, unknown> }> {
   const action = String(b.action ?? "");
+  const day = await dayAction(db, who, b, now);   // the daily schedule (day.ts)
+  if (day) return day;
   if (action === "pos") return pos(db, who, now);
   if (action === "po_ask") {
     const c = checkPo(b);
